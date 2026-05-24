@@ -5,6 +5,13 @@ const ExportJob = require('../models/ExportJob');
 const User = require('../models/User');
 const { authenticateToken } = require('../middleware/auth');
 const router = express.Router();
+const path = require('path');
+const fs = require('fs');
+const exportsDir = path.join(__dirname, '../exports');
+
+if (!fs.existsSync(exportsDir)) {
+  fs.mkdirSync(exportsDir, { recursive: true });
+}
 
 module.exports = router;
 
