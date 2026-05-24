@@ -12,7 +12,7 @@ export function ExportsList() {
   
   const fetchExports = async () => {
     try {
-      const response = await axios.get('/exports/list');
+      const response = await axios.get('/export/list');
       setExports(response.data);
     } catch (error) {
       console.error('Failed to fetch exports:', error);
@@ -23,7 +23,7 @@ export function ExportsList() {
   
   const handleDownload = async (jobId) => {
     try {
-      window.open(`/api/exports/download/${jobId}`, '_blank');
+      window.open(`/api/export/download/${jobId}`, '_blank');
     } catch (error) {
       console.error('Download failed:', error);
       alert('Failed to download file');

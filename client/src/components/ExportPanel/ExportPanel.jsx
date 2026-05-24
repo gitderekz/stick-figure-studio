@@ -23,7 +23,6 @@ export function ExportPanel({ onClose }) {
     setError(null);
     
     try {
-      // Load FFmpeg with CDN (more reliable)
       const ffmpeg = new FFmpeg();
       ffmpegRef.current = ffmpeg;
       
@@ -35,13 +34,11 @@ export function ExportPanel({ onClose }) {
         setProgress(Math.round(progress * 100));
       });
       
-      // Use CDN for FFmpeg core
       await ffmpeg.load({
         coreURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/ffmpeg-core.js',
         wasmURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/ffmpeg-core.wasm',
       });
       
-      // Capture frames from canvas
       const canvas = document.querySelector('canvas');
       if (!canvas) throw new Error('Canvas not found');
       
@@ -50,20 +47,14 @@ export function ExportPanel({ onClose }) {
       const fps = 30;
       const totalFrames = Math.ceil(duration * fps);
       
-      // Capture frames at different times
       for (let i = 0; i <= totalFrames; i++) {
-        const time = (i / totalFrames) * duration;
-        // Note: In real implementation, you'd need to seek animation to this time
         const dataUrl = canvas.toDataURL('image/png');
         const base64Data = dataUrl.replace(/^data:image\/png;base64,/, '');
         frames.push(base64Data);
-        
         setProgress((i / totalFrames) * 50);
-        // Small delay to not overwhelm the browser
         await new Promise(resolve => setTimeout(resolve, 50));
       }
       
-      // Write frames to FFmpeg
       for (let i = 0; i < frames.length; i++) {
         const frameBuffer = Buffer.from(frames[i], 'base64');
         await ffmpeg.writeFile(`frame_${i.toString().padStart(4, '0')}.png`, frameBuffer);
@@ -71,7 +62,6 @@ export function ExportPanel({ onClose }) {
       
       setProgress(70);
       
-      // Encode video
       const outputFile = `output.${format}`;
       await ffmpeg.exec([
         '-framerate', fps.toString(),
@@ -85,12 +75,10 @@ export function ExportPanel({ onClose }) {
       
       setProgress(90);
       
-      // Read output
       const data = await ffmpeg.readFile(outputFile);
       const blob = new Blob([data], { type: format === 'mp4' ? 'video/mp4' : format === 'webm' ? 'video/webm' : 'image/gif' });
       const url = URL.createObjectURL(blob);
       
-      // Download
       const a = document.createElement('a');
       a.href = url;
       a.download = `stickman_animation_${Date.now()}.${format}`;
@@ -101,7 +89,6 @@ export function ExportPanel({ onClose }) {
       URL.revokeObjectURL(url);
       setProgress(100);
       
-      // Cleanup
       const files = await ffmpeg.listDir('/');
       for (const file of files) {
         if (file.name.startsWith('frame_')) {
@@ -112,7 +99,6 @@ export function ExportPanel({ onClose }) {
       
       setTimeout(() => {
         setExporting(false);
-        if (onClose) onClose();
       }, 1000);
       
     } catch (error) {
@@ -122,7 +108,6 @@ export function ExportPanel({ onClose }) {
     }
   };
   
-  // Server-side export
   const exportServer = async () => {
     setExporting(true);
     setError(null);
@@ -151,7 +136,6 @@ export function ExportPanel({ onClose }) {
       
       const { job_id } = response.data;
       
-      // Poll for completion
       const pollInterval = setInterval(async () => {
         try {
           const statusRes = await axios.get(`/export/${job_id}`, {
@@ -163,14 +147,12 @@ export function ExportPanel({ onClose }) {
             setProgress(100);
             
             if (statusRes.data.output_url) {
-              // Download the file
               window.open(statusRes.data.output_url, '_blank');
             }
             
             setTimeout(() => {
               setExporting(false);
               alert('Export completed! Your video is ready.');
-              if (onClose) onClose();
             }, 1000);
             
           } else if (statusRes.data.status === 'failed') {
@@ -209,163 +191,161 @@ export function ExportPanel({ onClose }) {
   
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-      <div className="bg-gray-800 rounded-xl p-6 w-96 max-w-md">
+      <div className="bg-gray-800 rounded-xl p-6 w-[500px] max-w-[90vw] max-h-[90vh] overflow-y-auto">
         <div className="flex justify-between items-center mb-4">
           <h2 className="text-xl font-bold">Export Animation</h2>
-          <button
-            onClick={onClose || (() => window.history.back())}
-            className="p-1 hover:bg-gray-700 rounded"
-          >
+          <button onClick={onClose} className="p-1 hover:bg-gray-700 rounded">
             <X size={20} />
           </button>
         </div>
         
-        {error && (
-          <div className="bg-red-600 bg-opacity-20 border border-red-600 rounded-lg p-3 mb-4">
-            <p className="text-red-400 text-sm">{error}</p>
-          </div>
-        )}
-        
-        <div className="space-y-4">
-          {/* Export Method */}
-          <div>
-            <label className="block text-sm mb-2">Export Method</label>
-            <div className="flex space-x-2">
-              <button
-                onClick={() => setExportMethod('browser')}
-                className={`flex-1 px-3 py-2 rounded-lg flex items-center justify-center space-x-2 transition-colors ${
-                  exportMethod === 'browser' ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-650'
-                }`}
-              >
-                <Video size={16} />
-                <span>Browser</span>
-              </button>
-              <button
-                onClick={() => setExportMethod('server')}
-                className={`flex-1 px-3 py-2 rounded-lg flex items-center justify-center space-x-2 transition-colors ${
-                  exportMethod === 'server' ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-650'
-                }`}
-              >
-                <FileVideo size={16} />
-                <span>Server</span>
-              </button>
-            </div>
-          </div>
-          
-          {/* Format Selection */}
-          <div>
-            <label className="block text-sm mb-2">Format</label>
-            <select
-              value={format}
-              onChange={(e) => setFormat(e.target.value)}
-              className="w-full px-3 py-2 bg-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="mp4">MP4 (H.264) - Best quality</option>
-              <option value="webm">WebM (VP9) - Smaller size</option>
-              <option value="gif">GIF - Animated image</option>
-            </select>
-          </div>
-          
-          {/* Progress Bar */}
-          {exporting && (
-            <div>
-              <div className="flex justify-between text-sm mb-1">
-                <span>Exporting...</span>
-                <span>{progress}%</span>
-              </div>
-              <div className="w-full bg-gray-700 rounded-full h-2 overflow-hidden">
-                <div
-                  className="bg-blue-600 h-full transition-all duration-300"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
-            </div>
-          )}
-          
-          {/* Export Info */}
-          <div className="bg-gray-900 rounded-lg p-3 text-sm">
-            <p className="text-gray-400">Current Animation:</p>
-            <p className="font-semibold">{currentMotion?.name || 'No animation selected'}</p>
-            <p className="text-xs text-gray-400 mt-1">
-              Duration: {currentMotion?.duration || 0}s | 
-              Est. frames: {Math.ceil((currentMotion?.duration || 0) * 30)}
-            </p>
-            {exportMethod === 'browser' && (
-              <p className="text-xs text-blue-400 mt-2">
-                ⚡ Browser export works offline but requires FFmpeg download
-              </p>
-            )}
-            {exportMethod === 'server' && (
-              <p className="text-xs text-green-400 mt-2">
-                ☁️ Server export is faster but requires backend setup
-              </p>
-            )}
-          </div>
-          
-          {/* Buttons */}
-          <div className="flex space-x-3">
-            <button
-              onClick={handleExport}
-              disabled={exporting || !currentMotion}
-              className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              {exporting ? (
-                <Loader size={16} className="animate-spin" />
-              ) : (
-                <Download size={16} />
-              )}
-              <span>{exporting ? 'Exporting...' : 'Export'}</span>
-            </button>
-            
-            <button
-              onClick={onClose || (() => window.history.back())}
-              className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
+        {/* Tabs */}
+        <div className="flex border-b border-gray-700 mb-4">
+          <button
+            onClick={() => setActiveTab('export')}
+            className={`flex-1 py-2 ${activeTab === 'export' ? 'text-blue-400 border-b-2 border-blue-400' : 'text-gray-400'}`}
+          >
+            New Export
+          </button>
+          <button
+            onClick={() => setActiveTab('library')}
+            className={`flex-1 py-2 ${activeTab === 'library' ? 'text-blue-400 border-b-2 border-blue-400' : 'text-gray-400'}`}
+          >
+            My Exports
+          </button>
         </div>
+        
+        {activeTab === 'export' ? (
+          <>
+            {error && (
+              <div className="bg-red-600 bg-opacity-20 border border-red-600 rounded-lg p-3 mb-4">
+                <p className="text-red-400 text-sm">{error}</p>
+              </div>
+            )}
+            
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm mb-2">Export Method</label>
+                <div className="flex space-x-2">
+                  <button
+                    onClick={() => setExportMethod('browser')}
+                    className={`flex-1 px-3 py-2 rounded-lg flex items-center justify-center space-x-2 transition-colors ${
+                      exportMethod === 'browser' ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-650'
+                    }`}
+                  >
+                    <Video size={16} />
+                    <span>Browser</span>
+                  </button>
+                  <button
+                    onClick={() => setExportMethod('server')}
+                    className={`flex-1 px-3 py-2 rounded-lg flex items-center justify-center space-x-2 transition-colors ${
+                      exportMethod === 'server' ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-650'
+                    }`}
+                  >
+                    <FileVideo size={16} />
+                    <span>Server</span>
+                  </button>
+                </div>
+              </div>
+              
+              <div>
+                <label className="block text-sm mb-2">Format</label>
+                <select
+                  value={format}
+                  onChange={(e) => setFormat(e.target.value)}
+                  className="w-full px-3 py-2 bg-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="mp4">MP4 (H.264) - Best quality</option>
+                  <option value="webm">WebM (VP9) - Smaller size</option>
+                  <option value="gif">GIF - Animated image</option>
+                </select>
+              </div>
+              
+              {exporting && (
+                <div>
+                  <div className="flex justify-between text-sm mb-1">
+                    <span>Exporting...</span>
+                    <span>{progress}%</span>
+                  </div>
+                  <div className="w-full bg-gray-700 rounded-full h-2 overflow-hidden">
+                    <div className="bg-blue-600 h-full transition-all duration-300" style={{ width: `${progress}%` }} />
+                  </div>
+                </div>
+              )}
+              
+              <div className="bg-gray-900 rounded-lg p-3 text-sm">
+                <p className="text-gray-400">Current Animation:</p>
+                <p className="font-semibold">{currentMotion?.name || 'No animation selected'}</p>
+                <p className="text-xs text-gray-400 mt-1">
+                  Duration: {currentMotion?.duration || 0}s | 
+                  Est. frames: {Math.ceil((currentMotion?.duration || 0) * 30)}
+                </p>
+              </div>
+              
+              <div className="flex space-x-3">
+                <button
+                  onClick={handleExport}
+                  disabled={exporting || !currentMotion}
+                  className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                >
+                  {exporting ? <Loader size={16} className="animate-spin" /> : <Download size={16} />}
+                  <span>{exporting ? 'Exporting...' : 'Export'}</span>
+                </button>
+                <button onClick={onClose} className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <ExportsList />
+        )}
       </div>
     </div>
   );
 }
 
-
 // import React, { useState, useRef } from 'react';
-// import { useAnimationStore } from '../stores/animationStore';
+// import { useAnimationStore } from '../../stores/animationStore';
 // import { FFmpeg } from '@ffmpeg/ffmpeg';
-// import { fetchFile, toBlobURL } from '@ffmpeg/util';
+// import { toBlobURL } from '@ffmpeg/util';
 // import axios from 'axios';
-// import { Download, Video, Image, FileVideo, Loader } from 'lucide-react';
+// import { Download, Video, FileVideo, Loader, X } from 'lucide-react';
+// import { ExportsList } from './ExportsList';
 
-// const API_URL = 'http://localhost:5000/api';
-
-// export function ExportPanel() {
-//   const { currentMotion, isPlaying } = useAnimationStore();
+// export function ExportPanel({ onClose }) {
+//   const { currentMotion } = useAnimationStore();
 //   const [exporting, setExporting] = useState(false);
 //   const [progress, setProgress] = useState(0);
 //   const [format, setFormat] = useState('mp4');
-//   const [exportMethod, setExportMethod] = useState('browser'); // 'browser' or 'server'
-//   const canvasRef = useRef(null);
+//   const [exportMethod, setExportMethod] = useState('browser');
+//   const [error, setError] = useState(null);
 //   const ffmpegRef = useRef(null);
-  
+//   const [activeTab, setActiveTab] = useState('export');
+
 //   // Browser-side export using FFmpeg.wasm
 //   const exportBrowser = async () => {
 //     setExporting(true);
 //     setProgress(0);
+//     setError(null);
     
 //     try {
-//       // Load FFmpeg
+//       // Load FFmpeg with CDN (more reliable)
 //       const ffmpeg = new FFmpeg();
 //       ffmpegRef.current = ffmpeg;
+      
+//       ffmpeg.on('log', ({ message }) => {
+//         console.log('FFmpeg:', message);
+//       });
       
 //       ffmpeg.on('progress', ({ progress }) => {
 //         setProgress(Math.round(progress * 100));
 //       });
       
+//       // Use CDN for FFmpeg core
 //       await ffmpeg.load({
-//         coreURL: await toBlobURL('/ffmpeg-core.js', 'text/javascript'),
-//         wasmURL: await toBlobURL('/ffmpeg-core.wasm', 'application/wasm'),
+//         coreURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/ffmpeg-core.js',
+//         wasmURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/ffmpeg-core.wasm',
 //       });
       
 //       // Capture frames from canvas
@@ -377,74 +357,91 @@ export function ExportPanel({ onClose }) {
 //       const fps = 30;
 //       const totalFrames = Math.ceil(duration * fps);
       
+//       // Capture frames at different times
 //       for (let i = 0; i <= totalFrames; i++) {
-//         // In real implementation, you'd render each frame at specific time
-//         // For demo, we'll capture current frame multiple times
+//         const time = (i / totalFrames) * duration;
+//         // Note: In real implementation, you'd need to seek animation to this time
 //         const dataUrl = canvas.toDataURL('image/png');
 //         const base64Data = dataUrl.replace(/^data:image\/png;base64,/, '');
 //         frames.push(base64Data);
         
 //         setProgress((i / totalFrames) * 50);
-//         await new Promise(resolve => setTimeout(resolve, 50)); // Simulate render time
+//         // Small delay to not overwhelm the browser
+//         await new Promise(resolve => setTimeout(resolve, 50));
 //       }
       
 //       // Write frames to FFmpeg
 //       for (let i = 0; i < frames.length; i++) {
-//         await ffmpeg.writeFile(`frame_${i.toString().padStart(4, '0')}.png`, 
-//                                Buffer.from(frames[i], 'base64'));
+//         const frameBuffer = Buffer.from(frames[i], 'base64');
+//         await ffmpeg.writeFile(`frame_${i.toString().padStart(4, '0')}.png`, frameBuffer);
 //       }
       
 //       setProgress(70);
       
 //       // Encode video
+//       const outputFile = `output.${format}`;
 //       await ffmpeg.exec([
 //         '-framerate', fps.toString(),
 //         '-pattern_type', 'glob',
 //         '-i', 'frame_*.png',
-//         '-c:v', format === 'mp4' ? 'libx264' : 'libvpx-vp9',
+//         '-c:v', format === 'mp4' ? 'libx264' : format === 'webm' ? 'libvpx-vp9' : 'gif',
 //         '-pix_fmt', 'yuv420p',
 //         '-y',
-//         `output.${format}`
+//         outputFile
 //       ]);
       
 //       setProgress(90);
       
 //       // Read output
-//       const data = await ffmpeg.readFile(`output.${format}`);
-//       const blob = new Blob([data], { type: `video/${format}` });
+//       const data = await ffmpeg.readFile(outputFile);
+//       const blob = new Blob([data], { type: format === 'mp4' ? 'video/mp4' : format === 'webm' ? 'video/webm' : 'image/gif' });
 //       const url = URL.createObjectURL(blob);
       
 //       // Download
 //       const a = document.createElement('a');
 //       a.href = url;
 //       a.download = `stickman_animation_${Date.now()}.${format}`;
+//       document.body.appendChild(a);
 //       a.click();
+//       document.body.removeChild(a);
       
 //       URL.revokeObjectURL(url);
 //       setProgress(100);
       
 //       // Cleanup
-//       for (let i = 0; i < frames.length; i++) {
-//         await ffmpeg.deleteFile(`frame_${i.toString().padStart(4, '0')}.png`);
+//       const files = await ffmpeg.listDir('/');
+//       for (const file of files) {
+//         if (file.name.startsWith('frame_')) {
+//           await ffmpeg.deleteFile(file.name);
+//         }
 //       }
+//       await ffmpeg.deleteFile(outputFile);
+      
+//       setTimeout(() => {
+//         setExporting(false);
+//         if (onClose) onClose();
+//       }, 1000);
       
 //     } catch (error) {
 //       console.error('Export failed:', error);
-//       alert('Export failed: ' + error.message);
-//     } finally {
+//       setError('Export failed: ' + error.message);
 //       setExporting(false);
-//       setTimeout(() => setProgress(0), 2000);
 //     }
 //   };
   
 //   // Server-side export
 //   const exportServer = async () => {
 //     setExporting(true);
+//     setError(null);
+//     setProgress(0);
     
 //     try {
-//       const token = localStorage.getItem('token'); // You'd store this on login
+//       const token = localStorage.getItem('token');
+//       if (!token) {
+//         throw new Error('Not authenticated. Please login again.');
+//       }
       
-//       const response = await axios.post(`${API_URL}/export`, {
+//       const response = await axios.post('/export', {
 //         motion_id: currentMotion?.id,
 //         format: format,
 //         options: {
@@ -453,44 +450,63 @@ export function ExportPanel({ onClose }) {
 //           resolution: '1920x1080'
 //         }
 //       }, {
-//         headers: { Authorization: `Bearer ${token}` }
+//         headers: { 
+//           'Authorization': `Bearer ${token}`,
+//           'Content-Type': 'application/json'
+//         }
 //       });
       
 //       const { job_id } = response.data;
       
 //       // Poll for completion
 //       const pollInterval = setInterval(async () => {
-//         const statusRes = await axios.get(`${API_URL}/export/${job_id}`, {
-//           headers: { Authorization: `Bearer ${token}` }
-//         });
-        
-//         if (statusRes.data.status === 'completed') {
-//           clearInterval(pollInterval);
-//           setExporting(false);
+//         try {
+//           const statusRes = await axios.get(`/export/${job_id}`, {
+//             headers: { 'Authorization': `Bearer ${token}` }
+//           });
           
-//           // Download the file
-//           if (statusRes.data.output_url) {
-//             window.open(statusRes.data.output_url, '_blank');
+//           if (statusRes.data.status === 'completed') {
+//             clearInterval(pollInterval);
+//             setProgress(100);
+            
+//             if (statusRes.data.output_url) {
+//               // Download the file
+//               window.open(statusRes.data.output_url, '_blank');
+//             }
+            
+//             setTimeout(() => {
+//               setExporting(false);
+//               alert('Export completed! Your video is ready.');
+//               if (onClose) onClose();
+//             }, 1000);
+            
+//           } else if (statusRes.data.status === 'failed') {
+//             clearInterval(pollInterval);
+//             setExporting(false);
+//             setError('Export failed: ' + (statusRes.data.error_message || 'Unknown error'));
+//           } else {
+//             setProgress(prev => Math.min(prev + 10, 90));
 //           }
-          
-//           alert('Export completed! Your video is ready.');
-//         } else if (statusRes.data.status === 'failed') {
+//         } catch (err) {
 //           clearInterval(pollInterval);
 //           setExporting(false);
-//           alert('Export failed: ' + statusRes.data.error_message);
-//         } else {
-//           setProgress(prev => Math.min(prev + 10, 90));
+//           setError('Failed to check export status: ' + err.message);
 //         }
 //       }, 2000);
       
 //     } catch (error) {
 //       console.error('Server export failed:', error);
-//       alert('Failed to start server export');
+//       setError(error.response?.data?.error || error.message || 'Failed to start server export. Make sure you are logged in.');
 //       setExporting(false);
 //     }
 //   };
   
 //   const handleExport = () => {
+//     if (!currentMotion) {
+//       setError('No animation selected. Please select a motion first.');
+//       return;
+//     }
+    
 //     if (exportMethod === 'browser') {
 //       exportBrowser();
 //     } else {
@@ -501,7 +517,21 @@ export function ExportPanel({ onClose }) {
 //   return (
 //     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
 //       <div className="bg-gray-800 rounded-xl p-6 w-96 max-w-md">
-//         <h2 className="text-xl font-bold mb-4">Export Animation</h2>
+//         <div className="flex justify-between items-center mb-4">
+//           <h2 className="text-xl font-bold">Export Animation</h2>
+//           <button
+//             onClick={onClose || (() => window.history.back())}
+//             className="p-1 hover:bg-gray-700 rounded"
+//           >
+//             <X size={20} />
+//           </button>
+//         </div>
+        
+//         {error && (
+//           <div className="bg-red-600 bg-opacity-20 border border-red-600 rounded-lg p-3 mb-4">
+//             <p className="text-red-400 text-sm">{error}</p>
+//           </div>
+//         )}
         
 //         <div className="space-y-4">
 //           {/* Export Method */}
@@ -510,21 +540,21 @@ export function ExportPanel({ onClose }) {
 //             <div className="flex space-x-2">
 //               <button
 //                 onClick={() => setExportMethod('browser')}
-//                 className={`flex-1 px-3 py-2 rounded-lg flex items-center justify-center space-x-2 ${
-//                   exportMethod === 'browser' ? 'bg-blue-600' : 'bg-gray-700'
+//                 className={`flex-1 px-3 py-2 rounded-lg flex items-center justify-center space-x-2 transition-colors ${
+//                   exportMethod === 'browser' ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-650'
 //                 }`}
 //               >
 //                 <Video size={16} />
-//                 <span>Browser (FFmpeg.wasm)</span>
+//                 <span>Browser</span>
 //               </button>
 //               <button
 //                 onClick={() => setExportMethod('server')}
-//                 className={`flex-1 px-3 py-2 rounded-lg flex items-center justify-center space-x-2 ${
-//                   exportMethod === 'server' ? 'bg-blue-600' : 'bg-gray-700'
+//                 className={`flex-1 px-3 py-2 rounded-lg flex items-center justify-center space-x-2 transition-colors ${
+//                   exportMethod === 'server' ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-650'
 //                 }`}
 //               >
 //                 <FileVideo size={16} />
-//                 <span>Server (Cloud)</span>
+//                 <span>Server</span>
 //               </button>
 //             </div>
 //           </div>
@@ -535,11 +565,11 @@ export function ExportPanel({ onClose }) {
 //             <select
 //               value={format}
 //               onChange={(e) => setFormat(e.target.value)}
-//               className="w-full px-3 py-2 bg-gray-700 rounded-lg"
+//               className="w-full px-3 py-2 bg-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
 //             >
-//               <option value="mp4">MP4 (H.264)</option>
-//               <option value="webm">WebM (VP9)</option>
-//               <option value="gif">GIF</option>
+//               <option value="mp4">MP4 (H.264) - Best quality</option>
+//               <option value="webm">WebM (VP9) - Smaller size</option>
+//               <option value="gif">GIF - Animated image</option>
 //             </select>
 //           </div>
           
@@ -565,8 +595,18 @@ export function ExportPanel({ onClose }) {
 //             <p className="font-semibold">{currentMotion?.name || 'No animation selected'}</p>
 //             <p className="text-xs text-gray-400 mt-1">
 //               Duration: {currentMotion?.duration || 0}s | 
-//               Frames: {Math.ceil((currentMotion?.duration || 0) * 30)}
+//               Est. frames: {Math.ceil((currentMotion?.duration || 0) * 30)}
 //             </p>
+//             {exportMethod === 'browser' && (
+//               <p className="text-xs text-blue-400 mt-2">
+//                 ⚡ Browser export works offline but requires FFmpeg download
+//               </p>
+//             )}
+//             {exportMethod === 'server' && (
+//               <p className="text-xs text-green-400 mt-2">
+//                 ☁️ Server export is faster but requires backend setup
+//               </p>
+//             )}
 //           </div>
           
 //           {/* Buttons */}
@@ -574,7 +614,7 @@ export function ExportPanel({ onClose }) {
 //             <button
 //               onClick={handleExport}
 //               disabled={exporting || !currentMotion}
-//               className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
+//               className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
 //             >
 //               {exporting ? (
 //                 <Loader size={16} className="animate-spin" />
@@ -585,20 +625,287 @@ export function ExportPanel({ onClose }) {
 //             </button>
             
 //             <button
-//               onClick={() => window.history.back()}
-//               className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg"
+//               onClick={onClose || (() => window.history.back())}
+//               className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors"
 //             >
 //               Cancel
 //             </button>
 //           </div>
-          
-//           <p className="text-xs text-gray-400 text-center mt-4">
-//             {exportMethod === 'browser' 
-//               ? 'Browser export uses FFmpeg.wasm - works offline but may be slower' 
-//               : 'Server export is faster but requires internet connection'}
-//           </p>
 //         </div>
 //       </div>
 //     </div>
 //   );
 // }
+
+
+// // import React, { useState, useRef } from 'react';
+// // import { useAnimationStore } from '../stores/animationStore';
+// // import { FFmpeg } from '@ffmpeg/ffmpeg';
+// // import { fetchFile, toBlobURL } from '@ffmpeg/util';
+// // import axios from 'axios';
+// // import { Download, Video, Image, FileVideo, Loader } from 'lucide-react';
+
+// // const API_URL = 'http://localhost:5000/api';
+
+// // export function ExportPanel() {
+// //   const { currentMotion, isPlaying } = useAnimationStore();
+// //   const [exporting, setExporting] = useState(false);
+// //   const [progress, setProgress] = useState(0);
+// //   const [format, setFormat] = useState('mp4');
+// //   const [exportMethod, setExportMethod] = useState('browser'); // 'browser' or 'server'
+// //   const canvasRef = useRef(null);
+// //   const ffmpegRef = useRef(null);
+  
+// //   // Browser-side export using FFmpeg.wasm
+// //   const exportBrowser = async () => {
+// //     setExporting(true);
+// //     setProgress(0);
+    
+// //     try {
+// //       // Load FFmpeg
+// //       const ffmpeg = new FFmpeg();
+// //       ffmpegRef.current = ffmpeg;
+      
+// //       ffmpeg.on('progress', ({ progress }) => {
+// //         setProgress(Math.round(progress * 100));
+// //       });
+      
+// //       await ffmpeg.load({
+// //         coreURL: await toBlobURL('/ffmpeg-core.js', 'text/javascript'),
+// //         wasmURL: await toBlobURL('/ffmpeg-core.wasm', 'application/wasm'),
+// //       });
+      
+// //       // Capture frames from canvas
+// //       const canvas = document.querySelector('canvas');
+// //       if (!canvas) throw new Error('Canvas not found');
+      
+// //       const frames = [];
+// //       const duration = currentMotion?.duration || 2;
+// //       const fps = 30;
+// //       const totalFrames = Math.ceil(duration * fps);
+      
+// //       for (let i = 0; i <= totalFrames; i++) {
+// //         // In real implementation, you'd render each frame at specific time
+// //         // For demo, we'll capture current frame multiple times
+// //         const dataUrl = canvas.toDataURL('image/png');
+// //         const base64Data = dataUrl.replace(/^data:image\/png;base64,/, '');
+// //         frames.push(base64Data);
+        
+// //         setProgress((i / totalFrames) * 50);
+// //         await new Promise(resolve => setTimeout(resolve, 50)); // Simulate render time
+// //       }
+      
+// //       // Write frames to FFmpeg
+// //       for (let i = 0; i < frames.length; i++) {
+// //         await ffmpeg.writeFile(`frame_${i.toString().padStart(4, '0')}.png`, 
+// //                                Buffer.from(frames[i], 'base64'));
+// //       }
+      
+// //       setProgress(70);
+      
+// //       // Encode video
+// //       await ffmpeg.exec([
+// //         '-framerate', fps.toString(),
+// //         '-pattern_type', 'glob',
+// //         '-i', 'frame_*.png',
+// //         '-c:v', format === 'mp4' ? 'libx264' : 'libvpx-vp9',
+// //         '-pix_fmt', 'yuv420p',
+// //         '-y',
+// //         `output.${format}`
+// //       ]);
+      
+// //       setProgress(90);
+      
+// //       // Read output
+// //       const data = await ffmpeg.readFile(`output.${format}`);
+// //       const blob = new Blob([data], { type: `video/${format}` });
+// //       const url = URL.createObjectURL(blob);
+      
+// //       // Download
+// //       const a = document.createElement('a');
+// //       a.href = url;
+// //       a.download = `stickman_animation_${Date.now()}.${format}`;
+// //       a.click();
+      
+// //       URL.revokeObjectURL(url);
+// //       setProgress(100);
+      
+// //       // Cleanup
+// //       for (let i = 0; i < frames.length; i++) {
+// //         await ffmpeg.deleteFile(`frame_${i.toString().padStart(4, '0')}.png`);
+// //       }
+      
+// //     } catch (error) {
+// //       console.error('Export failed:', error);
+// //       alert('Export failed: ' + error.message);
+// //     } finally {
+// //       setExporting(false);
+// //       setTimeout(() => setProgress(0), 2000);
+// //     }
+// //   };
+  
+// //   // Server-side export
+// //   const exportServer = async () => {
+// //     setExporting(true);
+    
+// //     try {
+// //       const token = localStorage.getItem('token'); // You'd store this on login
+      
+// //       const response = await axios.post(`${API_URL}/export`, {
+// //         motion_id: currentMotion?.id,
+// //         format: format,
+// //         options: {
+// //           fps: 30,
+// //           quality: 'high',
+// //           resolution: '1920x1080'
+// //         }
+// //       }, {
+// //         headers: { Authorization: `Bearer ${token}` }
+// //       });
+      
+// //       const { job_id } = response.data;
+      
+// //       // Poll for completion
+// //       const pollInterval = setInterval(async () => {
+// //         const statusRes = await axios.get(`${API_URL}/export/${job_id}`, {
+// //           headers: { Authorization: `Bearer ${token}` }
+// //         });
+        
+// //         if (statusRes.data.status === 'completed') {
+// //           clearInterval(pollInterval);
+// //           setExporting(false);
+          
+// //           // Download the file
+// //           if (statusRes.data.output_url) {
+// //             window.open(statusRes.data.output_url, '_blank');
+// //           }
+          
+// //           alert('Export completed! Your video is ready.');
+// //         } else if (statusRes.data.status === 'failed') {
+// //           clearInterval(pollInterval);
+// //           setExporting(false);
+// //           alert('Export failed: ' + statusRes.data.error_message);
+// //         } else {
+// //           setProgress(prev => Math.min(prev + 10, 90));
+// //         }
+// //       }, 2000);
+      
+// //     } catch (error) {
+// //       console.error('Server export failed:', error);
+// //       alert('Failed to start server export');
+// //       setExporting(false);
+// //     }
+// //   };
+  
+// //   const handleExport = () => {
+// //     if (exportMethod === 'browser') {
+// //       exportBrowser();
+// //     } else {
+// //       exportServer();
+// //     }
+// //   };
+  
+// //   return (
+// //     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+// //       <div className="bg-gray-800 rounded-xl p-6 w-96 max-w-md">
+// //         <h2 className="text-xl font-bold mb-4">Export Animation</h2>
+        
+// //         <div className="space-y-4">
+// //           {/* Export Method */}
+// //           <div>
+// //             <label className="block text-sm mb-2">Export Method</label>
+// //             <div className="flex space-x-2">
+// //               <button
+// //                 onClick={() => setExportMethod('browser')}
+// //                 className={`flex-1 px-3 py-2 rounded-lg flex items-center justify-center space-x-2 ${
+// //                   exportMethod === 'browser' ? 'bg-blue-600' : 'bg-gray-700'
+// //                 }`}
+// //               >
+// //                 <Video size={16} />
+// //                 <span>Browser (FFmpeg.wasm)</span>
+// //               </button>
+// //               <button
+// //                 onClick={() => setExportMethod('server')}
+// //                 className={`flex-1 px-3 py-2 rounded-lg flex items-center justify-center space-x-2 ${
+// //                   exportMethod === 'server' ? 'bg-blue-600' : 'bg-gray-700'
+// //                 }`}
+// //               >
+// //                 <FileVideo size={16} />
+// //                 <span>Server (Cloud)</span>
+// //               </button>
+// //             </div>
+// //           </div>
+          
+// //           {/* Format Selection */}
+// //           <div>
+// //             <label className="block text-sm mb-2">Format</label>
+// //             <select
+// //               value={format}
+// //               onChange={(e) => setFormat(e.target.value)}
+// //               className="w-full px-3 py-2 bg-gray-700 rounded-lg"
+// //             >
+// //               <option value="mp4">MP4 (H.264)</option>
+// //               <option value="webm">WebM (VP9)</option>
+// //               <option value="gif">GIF</option>
+// //             </select>
+// //           </div>
+          
+// //           {/* Progress Bar */}
+// //           {exporting && (
+// //             <div>
+// //               <div className="flex justify-between text-sm mb-1">
+// //                 <span>Exporting...</span>
+// //                 <span>{progress}%</span>
+// //               </div>
+// //               <div className="w-full bg-gray-700 rounded-full h-2 overflow-hidden">
+// //                 <div
+// //                   className="bg-blue-600 h-full transition-all duration-300"
+// //                   style={{ width: `${progress}%` }}
+// //                 />
+// //               </div>
+// //             </div>
+// //           )}
+          
+// //           {/* Export Info */}
+// //           <div className="bg-gray-900 rounded-lg p-3 text-sm">
+// //             <p className="text-gray-400">Current Animation:</p>
+// //             <p className="font-semibold">{currentMotion?.name || 'No animation selected'}</p>
+// //             <p className="text-xs text-gray-400 mt-1">
+// //               Duration: {currentMotion?.duration || 0}s | 
+// //               Frames: {Math.ceil((currentMotion?.duration || 0) * 30)}
+// //             </p>
+// //           </div>
+          
+// //           {/* Buttons */}
+// //           <div className="flex space-x-3">
+// //             <button
+// //               onClick={handleExport}
+// //               disabled={exporting || !currentMotion}
+// //               className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
+// //             >
+// //               {exporting ? (
+// //                 <Loader size={16} className="animate-spin" />
+// //               ) : (
+// //                 <Download size={16} />
+// //               )}
+// //               <span>{exporting ? 'Exporting...' : 'Export'}</span>
+// //             </button>
+            
+// //             <button
+// //               onClick={() => window.history.back()}
+// //               className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg"
+// //             >
+// //               Cancel
+// //             </button>
+// //           </div>
+          
+// //           <p className="text-xs text-gray-400 text-center mt-4">
+// //             {exportMethod === 'browser' 
+// //               ? 'Browser export uses FFmpeg.wasm - works offline but may be slower' 
+// //               : 'Server export is faster but requires internet connection'}
+// //           </p>
+// //         </div>
+// //       </div>
+// //     </div>
+// //   );
+// // }

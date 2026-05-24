@@ -56,27 +56,6 @@ router.post('/', authenticateToken, async (req, res) => {
   }
 });
 
-// Get job status
-router.get('/:job_id', authenticateToken, async (req, res) => {
-  try {
-    const job = await ExportJob.findOne({
-      where: {
-        id: req.params.job_id,
-        user_id: req.user.id
-      }
-    });
-    
-    if (!job) {
-      return res.status(404).json({ error: 'Job not found' });
-    }
-    
-    res.json(job);
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: 'Failed to fetch job status' });
-  }
-});
-
 // Get all user exports
 router.get('/list', authenticateToken, async (req, res) => {
   try {
@@ -121,6 +100,27 @@ router.get('/download/:job_id', authenticateToken, async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Failed to download file' });
+  }
+});
+
+// Get job status
+router.get('/:job_id', authenticateToken, async (req, res) => {
+  try {
+    const job = await ExportJob.findOne({
+      where: {
+        id: req.params.job_id,
+        user_id: req.user.id
+      }
+    });
+    
+    if (!job) {
+      return res.status(404).json({ error: 'Job not found' });
+    }
+    
+    res.json(job);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to fetch job status' });
   }
 });
 

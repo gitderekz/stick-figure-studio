@@ -138,50 +138,7 @@ function App() {
     });
   };
 
-  const handleSaveMotion = async (motionData = null, customName = null) => {
-    if (!user) {
-      alert('Please login to save motions');
-      return null;
-    }
-
-    const motionToSave = motionData || currentMotion;
-    
-    // Prompt for custom name if not provided
-    let motionName = customName;
-    if (!motionName) {
-      motionName = prompt('Enter a name for this motion:', motionToSave.name || 'Custom Motion');
-      if (!motionName) return null; // User cancelled
-    }
-    
-    try {
-      // Ensure animation_data has the correct structure
-      const animationData = {
-        name: motionName,
-        duration: motionToSave.duration || 2.0,
-        loop: motionToSave.loop !== false,
-        bones: motionToSave.bones || {}
-      };
-      
-      const response = await axios.post('/motions', {
-        name: motionName || 'Custom Motion',
-        description: 'Saved from editor',
-        duration: animationData.duration || 2.0,
-        is_looping: animationData.loop || true,
-        animation_data: animationData,
-        tags: ['custom'],
-        is_public: false
-      });
-      
-      alert(`✅ Motion "${motionName}" saved successfully!`);
-      return response.data;
-    } catch (error) {
-      console.error('Failed to save motion:', error);
-      alert('Failed to save motion. Please try again.');
-      throw error;
-    }
-  };
-
-  const handleSaveMotion1 = async (motionData = null) => {
+  const handleSaveMotion = async (motionData = null) => {
     if (!user) {
       alert('Please login to save motions');
       return;
