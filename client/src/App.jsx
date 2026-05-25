@@ -138,7 +138,7 @@ function App() {
     });
   };
 
-  const handleSaveMotion = async (motionData = null) => {
+  const handleSaveMotion1 = async (motionData = null) => {
     if (!user) {
       alert('Please login to save motions');
       return;
@@ -162,6 +162,142 @@ function App() {
     } catch (error) {
       console.error('Failed to save motion:', error);
       alert('Failed to save motion. Please try again.');
+      throw error;
+    }
+  };
+
+  const handleSaveMotion2 = async (motionData = null, customName = null) => {
+    if (!user) {
+      alert('Please login to save motions');
+      return null;
+    }
+
+    const motionToSave = motionData || currentMotion;
+    console.log('Saving motion:', motionToSave);
+    if (!motionToSave || !motionToSave.bones) {
+      alert('Invalid motion data. Please ensure the motion has bone data before saving.');
+      return null;
+    }
+    
+    // Prompt for custom name if not provided
+    let motionName = customName;
+    if (!motionName) {
+      motionName = prompt('Enter a name for this motion:', motionToSave.name || 'Custom Motion');
+      if (!motionName) return null; // User cancelled
+    }
+    
+    try {
+      // Ensure animation_data has the correct structure
+      const animationData = {
+        name: motionName,
+        duration: motionToSave.duration || 2.0,
+        loop: motionToSave.loop !== false,
+        bones: motionToSave.bones || {}
+      };
+      
+      const response = await axios.post('/motions', {
+        name: motionName || 'Custom Motion',
+        description: 'Saved from editor',
+        duration: animationData.duration || 2.0,
+        is_looping: animationData.loop || true,
+        animation_data: animationData,
+        tags: ['custom'],
+        is_public: false
+      });
+      
+      alert(`✅ Motion "${motionName}" saved successfully!`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to save motion:', error);
+      alert('Failed to save motion. Please try again.');
+      throw error;
+    }
+  };
+  const handleSaveMotion = async (motionData = null, customName = null) => {
+    if (!user) {
+      alert('Please login to save motions');
+      return null;
+    }
+
+    // If motionData is provided (from editor), use it directly
+    let motionToSave = motionData;
+    
+    // If no motionData provided, use currentMotion from store
+    if (!motionToSave) {
+      motionToSave = currentMotion;
+    }
+    
+    console.log('Saving motion - full data:', motionToSave);
+    
+    // Validate the motion data structure
+    if (!motionToSave) {
+      alert('No motion data to save');
+      return null;
+    }
+    
+    // Check if bones exist (either in motionToSave directly or in animation_data)
+    let bonesData = null;
+    let motionDuration = motionToSave.duration || 2.0;
+    let motionLoop = motionToSave.loop !== false;
+    let motionNameFromData = motionToSave.name || 'Custom Motion';
+    
+    if (motionToSave.bones) {
+      // Direct format
+      bonesData = motionToSave.bones;
+      console.log('Using direct bones format');
+    } else if (motionToSave.animation_data && motionToSave.animation_data.bones) {
+      // Nested format
+      bonesData = motionToSave.animation_data.bones;
+      motionDuration = motionToSave.animation_data.duration || motionDuration;
+      motionLoop = motionToSave.animation_data.loop !== false;
+      motionNameFromData = motionToSave.animation_data.name || motionNameFromData;
+      console.log('Using nested animation_data format');
+    }
+    
+    if (!bonesData || Object.keys(bonesData).length === 0) {
+      console.error('No bones data found in:', motionToSave);
+      alert('Invalid motion data. The motion has no bone animations. Please add keyframes first.');
+      return null;
+    }
+    
+    // Prompt for custom name if not provided
+    let motionName = customName;
+    if (!motionName) {
+      motionName = prompt('Enter a name for this motion:', motionNameFromData);
+      if (!motionName) return null;
+    }
+    
+    try {
+      // Prepare animation data in the correct format for the backend
+      const animationData = {
+        name: motionName,
+        duration: motionDuration,
+        loop: motionLoop,
+        bones: bonesData
+      };
+      
+      console.log('Sending to backend:', {
+        name: motionName,
+        duration: motionDuration,
+        is_looping: motionLoop,
+        animation_data: animationData
+      });
+      
+      const response = await axios.post('/motions', {
+        name: motionName,
+        description: 'Saved from editor',
+        duration: motionDuration,
+        is_looping: motionLoop,
+        animation_data: animationData,
+        tags: ['custom'],
+        is_public: false
+      });
+      
+      alert(`✅ Motion "${motionName}" saved successfully!`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to save motion:', error);
+      alert('Failed to save motion. Please try again.\n' + (error.response?.data?.error || error.message));
       throw error;
     }
   };

@@ -6,14 +6,12 @@ It should have some pre-built-in moves/functions like running,walking,jumping,sq
 User should be able to store their customized moves/functions for later use
 
 I'm exited already 
-Now create the development guide.md file for this entire project from begining up to completion
-Make sure to include all the nice things you have pointed out like [
-    Architecture
-    Implementation details 1-6 e.t.c
-    Performance budget target
-]. This will help when the guide is given to an AI-coding-agent or developer things will go easy
-NOTE:
-1. I'll prefer to use mysql database then later i'll change to mongodb
-2. I want both features to export [Option A: Browser-based & Option B: Server-side]
+
+Now create the development guide.md file for this entire project from begining(login) up to completion(export)
+Make sure to include all the features,modules,objectives obstacles and what are possible achievements/advantages/good sides of the project 
+This will help when the guide is given to an AI-coding-agent or developer things will go easy
+Also prepare table of all features i.e(system,optimizations,usability,technical,e.t.c) both pending & successfully implemented in this project
 
 --------------------------------
+
+complete implementations

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
+import { DoubleSide } from 'three';
 import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
 import { StickFigure } from './StickFigure';
 
@@ -9,7 +10,7 @@ function CharacterInstance({ character, onSelect, isSelected }) {
     <group position={character.position}>
       <mesh onClick={() => onSelect(character.id)}>
         <circleGeometry args={[0.5, 8]} />
-        <meshStandardMaterial color={isSelected ? '#ff4444' : '#44ff44'} transparent opacity={0.3} />
+        <meshStandardMaterial color={isSelected ? '#ff4444' : '#44ff44'} transparent opacity={0.3} side={DoubleSide} />
       </mesh>
       <StickFigure
         motion={character.motion}
