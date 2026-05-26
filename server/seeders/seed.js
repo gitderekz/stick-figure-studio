@@ -3,50 +3,62 @@ const User = require('../models/User');
 const Motion = require('../models/Motion');
 const bcrypt = require('bcryptjs');
 
-const PREBUILT_MOTIONS = [
+// ============================================
+// CLASSIC CHARACTER MOTIONS (6 bones)
+// These motions work with the Classic stick figure
+// Bones: torso, head, leftArm, rightArm, leftLeg, rightLeg
+// ============================================
+
+const CLASSIC_MOTIONS = [
   {
-    name: 'idle',
+    name: 'classic_idle',
     description: 'Standing idle animation with subtle breathing',
     duration: 2.0,
     is_looping: true,
     animation_data: {
+      name: 'classic_idle',
+      duration: 2.0,
+      loop: true,
       bones: {
         torso: {
           rotation_z: [[0, 0], [1, 0.02], [2, 0]],
           position_y: [[0, 0], [1, 0.01], [2, 0]]
         },
-        left_arm: {
-          rotation_z: [[0, 0.1], [1, -0.1], [2, 0.1]]
+        leftArm: {
+          rotation_z: [[0, 0.1], [0.5, -0.05], [1.0, 0.1], [1.5, 0.15], [2.0, 0.1]]
         },
-        right_arm: {
-          rotation_z: [[0, -0.1], [1, 0.1], [2, -0.1]]
+        rightArm: {
+          rotation_z: [[0, -0.1], [0.5, 0.05], [1.0, -0.1], [1.5, -0.15], [2.0, -0.1]]
         },
-        left_leg: {
+        leftLeg: {
           rotation_z: [[0, 0], [1, 0.02], [2, 0]]
         },
-        right_leg: {
+        rightLeg: {
           rotation_z: [[0, 0], [1, -0.02], [2, 0]]
         }
       }
     }
   },
   {
-    name: 'walking',
+    name: 'classic_walking',
     description: 'Casual walking cycle',
     duration: 1.2,
     is_looping: true,
     animation_data: {
+      name: 'classic_walking',
+      duration: 1.2,
+      loop: true,
       bones: {
-        left_arm: {
+        leftArm: {
           rotation_z: [[0, 0.3], [0.3, -0.4], [0.6, 0.3], [0.9, 0.6], [1.2, 0.3]]
         },
-        right_arm: {
+        rightArm: {
           rotation_z: [[0, -0.3], [0.3, 0.4], [0.6, -0.3], [0.9, -0.6], [1.2, -0.3]]
         },
-        left_leg: {
+        leftLeg: {
           rotation_z: [[0, -0.2], [0.3, 0.5], [0.6, -0.2], [0.9, -0.5], [1.2, -0.2]]
         },
-        right_leg: {
+        rightLeg: {
           rotation_z: [[0, 0.2], [0.3, -0.5], [0.6, 0.2], [0.9, 0.5], [1.2, 0.2]]
         },
         torso: {
@@ -56,22 +68,25 @@ const PREBUILT_MOTIONS = [
     }
   },
   {
-    name: 'running',
+    name: 'classic_running',
     description: 'Fast running cycle',
     duration: 0.8,
     is_looping: true,
     animation_data: {
+      name: 'classic_running',
+      duration: 0.8,
+      loop: true,
       bones: {
-        left_arm: {
+        leftArm: {
           rotation_z: [[0, 0.6], [0.2, -0.8], [0.4, 0.6], [0.6, 0.9], [0.8, 0.6]]
         },
-        right_arm: {
+        rightArm: {
           rotation_z: [[0, -0.6], [0.2, 0.8], [0.4, -0.6], [0.6, -0.9], [0.8, -0.6]]
         },
-        left_leg: {
+        leftLeg: {
           rotation_z: [[0, -0.5], [0.2, 0.9], [0.4, -0.5], [0.6, -0.8], [0.8, -0.5]]
         },
-        right_leg: {
+        rightLeg: {
           rotation_z: [[0, 0.5], [0.2, -0.9], [0.4, 0.5], [0.6, 0.8], [0.8, 0.5]]
         },
         torso: {
@@ -81,22 +96,25 @@ const PREBUILT_MOTIONS = [
     }
   },
   {
-    name: 'jumping',
+    name: 'classic_jumping',
     description: 'Single jump animation',
     duration: 0.8,
     is_looping: false,
     animation_data: {
+      name: 'classic_jumping',
+      duration: 0.8,
+      loop: false,
       bones: {
-        left_arm: {
+        leftArm: {
           rotation_z: [[0, 0.2], [0.2, 0.8], [0.4, 0.2], [0.6, -0.3], [0.8, 0.2]]
         },
-        right_arm: {
+        rightArm: {
           rotation_z: [[0, -0.2], [0.2, -0.8], [0.4, -0.2], [0.6, 0.3], [0.8, -0.2]]
         },
-        left_leg: {
+        leftLeg: {
           rotation_z: [[0, -0.1], [0.2, -0.6], [0.4, -0.1], [0.6, 0.4], [0.8, -0.1]]
         },
-        right_leg: {
+        rightLeg: {
           rotation_z: [[0, 0.1], [0.2, 0.6], [0.4, 0.1], [0.6, -0.4], [0.8, 0.1]]
         },
         torso: {
@@ -106,38 +124,44 @@ const PREBUILT_MOTIONS = [
     }
   },
   {
-    name: 'waving',
+    name: 'classic_waving',
     description: 'Waving hand gesture',
     duration: 1.0,
     is_looping: false,
     animation_data: {
+      name: 'classic_waving',
+      duration: 1.0,
+      loop: false,
       bones: {
-        right_arm: {
+        rightArm: {
           rotation_z: [[0, -0.3], [0.15, -0.8], [0.3, -0.3], [0.45, -0.8], [0.6, -0.3], [0.75, -0.8], [1.0, -0.3]]
         },
-        left_arm: {
+        leftArm: {
           rotation_z: [[0, 0.1], [1.0, 0.1]]
         }
       }
     }
   },
   {
-    name: 'dancing',
+    name: 'classic_dancing',
     description: 'Happy dance moves',
     duration: 2.0,
     is_looping: true,
     animation_data: {
+      name: 'classic_dancing',
+      duration: 2.0,
+      loop: true,
       bones: {
-        left_arm: {
+        leftArm: {
           rotation_z: [[0, 0.2], [0.25, 0.8], [0.5, 0.2], [0.75, -0.5], [1.0, 0.2], [1.25, 0.8], [1.5, 0.2], [1.75, -0.3], [2.0, 0.2]]
         },
-        right_arm: {
+        rightArm: {
           rotation_z: [[0, -0.2], [0.25, -0.8], [0.5, -0.2], [0.75, 0.5], [1.0, -0.2], [1.25, -0.8], [1.5, -0.2], [1.75, 0.3], [2.0, -0.2]]
         },
-        left_leg: {
+        leftLeg: {
           rotation_z: [[0, -0.1], [0.5, 0.3], [1.0, -0.2], [1.5, 0.4], [2.0, -0.1]]
         },
-        right_leg: {
+        rightLeg: {
           rotation_z: [[0, 0.1], [0.5, -0.3], [1.0, 0.2], [1.5, -0.4], [2.0, 0.1]]
         },
         torso: {
@@ -148,15 +172,18 @@ const PREBUILT_MOTIONS = [
     }
   },
   {
-    name: 'punching',
+    name: 'classic_punching',
     description: 'Quick punch attack',
     duration: 0.5,
     is_looping: false,
     animation_data: {
+      name: 'classic_punching',
+      duration: 0.5,
+      loop: false,
       bones: {
-        right_arm: {
+        rightArm: {
           rotation_z: [[0, -0.2], [0.1, -1.2], [0.2, -0.8], [0.3, 0.1], [0.5, -0.2]],
-          position_x: [[0, 0.7], [0.15, 1.2], [0.3, 0.7], [0.5, 0.7]]
+          position_x: [[0, 0.48], [0.15, 0.9], [0.3, 0.48], [0.5, 0.48]]
         },
         torso: {
           rotation_z: [[0, 0], [0.1, 0.1], [0.2, 0], [0.5, 0]]
@@ -165,20 +192,306 @@ const PREBUILT_MOTIONS = [
     }
   },
   {
-    name: 'sitting',
+    name: 'classic_sitting',
     description: 'Sit down on ground',
     duration: 1.5,
     is_looping: false,
     animation_data: {
+      name: 'classic_sitting',
+      duration: 1.5,
+      loop: false,
       bones: {
-        left_leg: {
+        leftLeg: {
           rotation_z: [[0, -0.1], [0.5, 0.8], [1.0, 0.9], [1.5, 0.9]]
         },
-        right_leg: {
+        rightLeg: {
           rotation_z: [[0, 0.1], [0.5, -0.8], [1.0, -0.9], [1.5, -0.9]]
         },
         torso: {
           position_y: [[0, 0], [0.5, -0.5], [1.0, -0.8], [1.5, -0.8]]
+        }
+      }
+    }
+  }
+];
+
+// ============================================
+// ADVANCED CHARACTER MOTIONS (11 bones)
+// These motions work with the Advanced stick figure
+// Bones: torso, head, leftUpperArm, leftLowerArm, rightUpperArm, rightLowerArm,
+//        leftUpperLeg, leftLowerLeg, leftFoot, rightUpperLeg, rightLowerLeg, rightFoot
+// ============================================
+
+const ADVANCED_MOTIONS = [
+  {
+    name: 'advanced_idle',
+    description: 'Standing idle with natural breathing (11-segment)',
+    duration: 2.0,
+    is_looping: true,
+    animation_data: {
+      name: 'advanced_idle',
+      duration: 2.0,
+      loop: true,
+      bones: {
+        torso: {
+          rotation_z: [[0, 0], [1, 0.02], [2, 0]],
+          position_y: [[0, 0], [1, 0.01], [2, 0]]
+        },
+        head: {
+          rotation_z: [[0, 0], [1, 0.01], [2, 0]]
+        },
+        leftUpperArm: {
+          rotation_z: [[0, 0.1], [0.5, -0.05], [1.0, 0.1], [1.5, 0.15], [2.0, 0.1]]
+        },
+        leftLowerArm: {
+          rotation_z: [[0, 0.05], [0.5, -0.02], [1.0, 0.05], [1.5, 0.08], [2.0, 0.05]]
+        },
+        rightUpperArm: {
+          rotation_z: [[0, -0.1], [0.5, 0.05], [1.0, -0.1], [1.5, -0.15], [2.0, -0.1]]
+        },
+        rightLowerArm: {
+          rotation_z: [[0, -0.05], [0.5, 0.02], [1.0, -0.05], [1.5, -0.08], [2.0, -0.05]]
+        },
+        leftUpperLeg: {
+          rotation_z: [[0, 0], [0.5, 0.02], [1.0, 0], [1.5, -0.02], [2.0, 0]]
+        },
+        leftLowerLeg: {
+          rotation_z: [[0, 0], [0.5, 0.01], [1.0, 0], [1.5, -0.01], [2.0, 0]]
+        },
+        rightUpperLeg: {
+          rotation_z: [[0, 0], [0.5, -0.02], [1.0, 0], [1.5, 0.02], [2.0, 0]]
+        },
+        rightLowerLeg: {
+          rotation_z: [[0, 0], [0.5, -0.01], [1.0, 0], [1.5, 0.01], [2.0, 0]]
+        }
+      }
+    }
+  },
+  {
+    name: 'advanced_walking',
+    description: 'Natural walk cycle with bent knees (11-segment)',
+    duration: 1.2,
+    is_looping: true,
+    animation_data: {
+      name: 'advanced_walking',
+      duration: 1.2,
+      loop: true,
+      bones: {
+        leftUpperArm: {
+          rotation_z: [[0, 0.3], [0.3, -0.2], [0.6, 0.3], [0.9, 0.5], [1.2, 0.3]]
+        },
+        leftLowerArm: {
+          rotation_z: [[0, 0.1], [0.3, 0.2], [0.6, 0.1], [0.9, -0.1], [1.2, 0.1]]
+        },
+        rightUpperArm: {
+          rotation_z: [[0, -0.3], [0.3, 0.2], [0.6, -0.3], [0.9, -0.5], [1.2, -0.3]]
+        },
+        rightLowerArm: {
+          rotation_z: [[0, -0.1], [0.3, -0.2], [0.6, -0.1], [0.9, 0.1], [1.2, -0.1]]
+        },
+        leftUpperLeg: {
+          rotation_z: [[0, -0.2], [0.3, 0.4], [0.6, -0.2], [0.9, -0.5], [1.2, -0.2]]
+        },
+        leftLowerLeg: {
+          rotation_z: [[0, 0.1], [0.3, -0.2], [0.6, 0.1], [0.9, 0.2], [1.2, 0.1]]
+        },
+        rightUpperLeg: {
+          rotation_z: [[0, 0.2], [0.3, -0.4], [0.6, 0.2], [0.9, 0.5], [1.2, 0.2]]
+        },
+        rightLowerLeg: {
+          rotation_z: [[0, -0.1], [0.3, 0.2], [0.6, -0.1], [0.9, -0.2], [1.2, -0.1]]
+        },
+        torso: {
+          position_y: [[0, 0], [0.3, -0.03], [0.6, 0], [0.9, 0.03], [1.2, 0]]
+        }
+      }
+    }
+  },
+  {
+    name: 'advanced_running',
+    description: 'Fast running with full arm swing (11-segment)',
+    duration: 0.8,
+    is_looping: true,
+    animation_data: {
+      name: 'advanced_running',
+      duration: 0.8,
+      loop: true,
+      bones: {
+        leftUpperArm: {
+          rotation_z: [[0, 0.5], [0.2, -0.6], [0.4, 0.5], [0.6, 0.8], [0.8, 0.5]]
+        },
+        leftLowerArm: {
+          rotation_z: [[0, 0.2], [0.2, 0.3], [0.4, 0.2], [0.6, -0.1], [0.8, 0.2]]
+        },
+        rightUpperArm: {
+          rotation_z: [[0, -0.5], [0.2, 0.6], [0.4, -0.5], [0.6, -0.8], [0.8, -0.5]]
+        },
+        rightLowerArm: {
+          rotation_z: [[0, -0.2], [0.2, -0.3], [0.4, -0.2], [0.6, 0.1], [0.8, -0.2]]
+        },
+        leftUpperLeg: {
+          rotation_z: [[0, -0.4], [0.2, 0.7], [0.4, -0.4], [0.6, -0.6], [0.8, -0.4]]
+        },
+        leftLowerLeg: {
+          rotation_z: [[0, 0.2], [0.2, -0.3], [0.4, 0.2], [0.6, 0.3], [0.8, 0.2]]
+        },
+        rightUpperLeg: {
+          rotation_z: [[0, 0.4], [0.2, -0.7], [0.4, 0.4], [0.6, 0.6], [0.8, 0.4]]
+        },
+        rightLowerLeg: {
+          rotation_z: [[0, -0.2], [0.2, 0.3], [0.4, -0.2], [0.6, -0.3], [0.8, -0.2]]
+        },
+        torso: {
+          position_y: [[0, 0], [0.2, -0.05], [0.4, 0], [0.6, 0.05], [0.8, 0]]
+        }
+      }
+    }
+  },
+  {
+    name: 'advanced_jumping',
+    description: 'Jump with arm swing and knee bend (11-segment)',
+    duration: 0.8,
+    is_looping: false,
+    animation_data: {
+      name: 'advanced_jumping',
+      duration: 0.8,
+      loop: false,
+      bones: {
+        leftUpperArm: {
+          rotation_z: [[0, 0.2], [0.2, 0.6], [0.4, 0.2], [0.6, -0.2], [0.8, 0.2]]
+        },
+        leftLowerArm: {
+          rotation_z: [[0, 0], [0.2, -0.2], [0.4, 0], [0.6, 0.1], [0.8, 0]]
+        },
+        rightUpperArm: {
+          rotation_z: [[0, -0.2], [0.2, -0.6], [0.4, -0.2], [0.6, 0.2], [0.8, -0.2]]
+        },
+        rightLowerArm: {
+          rotation_z: [[0, 0], [0.2, 0.2], [0.4, 0], [0.6, -0.1], [0.8, 0]]
+        },
+        leftUpperLeg: {
+          rotation_z: [[0, -0.1], [0.2, -0.5], [0.4, -0.1], [0.6, 0.3], [0.8, -0.1]]
+        },
+        leftLowerLeg: {
+          rotation_z: [[0, 0], [0.2, 0.2], [0.4, 0], [0.6, -0.1], [0.8, 0]]
+        },
+        rightUpperLeg: {
+          rotation_z: [[0, 0.1], [0.2, 0.5], [0.4, 0.1], [0.6, -0.3], [0.8, 0.1]]
+        },
+        rightLowerLeg: {
+          rotation_z: [[0, 0], [0.2, -0.2], [0.4, 0], [0.6, 0.1], [0.8, 0]]
+        },
+        torso: {
+          position_y: [[0, 0], [0.2, 0.4], [0.4, 0], [0.6, -0.2], [0.8, 0]]
+        }
+      }
+    }
+  },
+  {
+    name: 'advanced_waving',
+    description: 'Full arm wave with shoulder and elbow movement (11-segment)',
+    duration: 1.5,
+    is_looping: true,
+    animation_data: {
+      name: 'advanced_waving',
+      duration: 1.5,
+      loop: true,
+      bones: {
+        rightUpperArm: {
+          rotation_z: [[0, -0.2], [0.25, -0.8], [0.5, -0.2], [0.75, -0.8], [1.0, -0.2], [1.25, -0.8], [1.5, -0.2]]
+        },
+        rightLowerArm: {
+          rotation_z: [[0, 0], [0.25, -0.3], [0.5, 0], [0.75, -0.3], [1.0, 0], [1.25, -0.3], [1.5, 0]]
+        },
+        leftUpperArm: {
+          rotation_z: [[0, 0.1], [1.5, 0.1]]
+        }
+      }
+    }
+  },
+  {
+    name: 'advanced_dancing',
+    description: 'Dynamic dance moves with full body (11-segment)',
+    duration: 2.0,
+    is_looping: true,
+    animation_data: {
+      name: 'advanced_dancing',
+      duration: 2.0,
+      loop: true,
+      bones: {
+        leftUpperArm: {
+          rotation_z: [[0, 0.2], [0.25, 0.8], [0.5, 0.2], [0.75, -0.5], [1.0, 0.2], [1.25, 0.8], [1.5, 0.2], [1.75, -0.3], [2.0, 0.2]]
+        },
+        leftLowerArm: {
+          rotation_z: [[0, 0.1], [0.25, 0.3], [0.5, 0.1], [0.75, -0.2], [1.0, 0.1], [1.25, 0.3], [1.5, 0.1], [1.75, -0.1], [2.0, 0.1]]
+        },
+        rightUpperArm: {
+          rotation_z: [[0, -0.2], [0.25, -0.8], [0.5, -0.2], [0.75, 0.5], [1.0, -0.2], [1.25, -0.8], [1.5, -0.2], [1.75, 0.3], [2.0, -0.2]]
+        },
+        rightLowerArm: {
+          rotation_z: [[0, -0.1], [0.25, -0.3], [0.5, -0.1], [0.75, 0.2], [1.0, -0.1], [1.25, -0.3], [1.5, -0.1], [1.75, 0.1], [2.0, -0.1]]
+        },
+        leftUpperLeg: {
+          rotation_z: [[0, -0.1], [0.5, 0.3], [1.0, -0.2], [1.5, 0.4], [2.0, -0.1]]
+        },
+        leftLowerLeg: {
+          rotation_z: [[0, 0.05], [0.5, -0.1], [1.0, 0.05], [1.5, -0.15], [2.0, 0.05]]
+        },
+        rightUpperLeg: {
+          rotation_z: [[0, 0.1], [0.5, -0.3], [1.0, 0.2], [1.5, -0.4], [2.0, 0.1]]
+        },
+        rightLowerLeg: {
+          rotation_z: [[0, -0.05], [0.5, 0.1], [1.0, -0.05], [1.5, 0.15], [2.0, -0.05]]
+        },
+        torso: {
+          position_y: [[0, 0], [0.5, 0.03], [1.0, 0], [1.5, -0.02], [2.0, 0]],
+          rotation_z: [[0, 0], [0.5, 0.05], [1.0, 0], [1.5, -0.05], [2.0, 0]]
+        }
+      }
+    }
+  },
+  {
+    name: 'advanced_punching',
+    description: 'Powerful punch with full arm extension (11-segment)',
+    duration: 0.5,
+    is_looping: false,
+    animation_data: {
+      name: 'advanced_punching',
+      duration: 0.5,
+      loop: false,
+      bones: {
+        rightUpperArm: {
+          rotation_z: [[0, -0.2], [0.1, -1.2], [0.2, -0.8], [0.3, 0.1], [0.5, -0.2]],
+          position_x: [[0, 0.48], [0.15, 1.0], [0.3, 0.48], [0.5, 0.48]]
+        },
+        rightLowerArm: {
+          rotation_z: [[0, 0], [0.1, -0.5], [0.2, -0.3], [0.3, 0.2], [0.5, 0]]
+        },
+        torso: {
+          rotation_z: [[0, 0], [0.1, 0.15], [0.2, 0], [0.5, 0]]
+        }
+      }
+    }
+  },
+  {
+    name: 'advanced_kicking',
+    description: 'Roundhouse kick (11-segment)',
+    duration: 0.6,
+    is_looping: false,
+    animation_data: {
+      name: 'advanced_kicking',
+      duration: 0.6,
+      loop: false,
+      bones: {
+        rightUpperLeg: {
+          rotation_z: [[0, 0.1], [0.2, -0.5], [0.3, -1.2], [0.4, -0.5], [0.6, 0.1]],
+          position_x: [[0, 0.38], [0.3, 0.8], [0.4, 0.6], [0.6, 0.38]]
+        },
+        rightLowerLeg: {
+          rotation_z: [[0, 0], [0.2, 0.3], [0.3, 0.6], [0.4, 0.2], [0.6, 0]]
+        },
+        torso: {
+          rotation_z: [[0, 0], [0.2, -0.1], [0.4, -0.2], [0.6, 0]]
         }
       }
     }
@@ -216,10 +529,14 @@ async function seed() {
       // password_hash: await bcrypt.hash('demo123', 10)
       password_hash: 'demo123'
     });
-    console.log('✅ Demo user created');
+    console.log('✅ Demo user created (ID: 2)');
+    console.log('');
     
-    // Insert pre-built motions
-    for (const motion of PREBUILT_MOTIONS) {
+    console.log('📦 Seeding Classic Motions (6-bone character):');
+    console.log('---------------------------------------------');
+    
+    // Insert Classic motions
+    for (const motion of CLASSIC_MOTIONS) {
       await Motion.create({
         user_id: systemUser.id,
         name: motion.name,
@@ -229,18 +546,47 @@ async function seed() {
         is_looping: motion.is_looping,
         animation_data: motion.animation_data,
         is_public: true,
-        tags: [motion.name, 'prebuilt']
+        tags: ['classic', motion.name.split('_')[1], 'prebuilt']
       });
-      console.log(`  ✅ Added motion: ${motion.name}`);
+      console.log(`  ✅ ${motion.name} - ${motion.description}`);
     }
     
-    console.log(`\n✨ Seeding complete!`);
-    console.log(`📊 Statistics:`);
-    console.log(`   - Users: 2 (system, demo)`);
-    console.log(`   - Pre-built motions: ${PREBUILT_MOTIONS.length}`);
-    console.log(`\n🔐 Demo credentials:`);
-    console.log(`   Email: demo@example.com`);
-    console.log(`   Password: demo123`);
+    console.log('');
+    console.log('📦 Seeding Advanced Motions (11-segment character):');
+    console.log('--------------------------------------------------');
+    
+    // Insert Advanced motions
+    for (const motion of ADVANCED_MOTIONS) {
+      await Motion.create({
+        user_id: systemUser.id,
+        name: motion.name,
+        description: motion.description,
+        type: 'prebuilt',
+        duration: motion.duration,
+        is_looping: motion.is_looping,
+        animation_data: motion.animation_data,
+        is_public: true,
+        tags: ['advanced', motion.name.split('_')[1], 'prebuilt']
+      });
+      console.log(`  ✅ ${motion.name} - ${motion.description}`);
+    }
+    
+    console.log('');
+    console.log('✨ Seeding Complete!');
+    console.log('=================================');
+    console.log('📊 Statistics:');
+    console.log(`   👤 Users: 2 (system, demo)`);
+    console.log(`   🎬 Classic Motions: ${CLASSIC_MOTIONS.length}`);
+    console.log(`   🎭 Advanced Motions: ${ADVANCED_MOTIONS.length}`);
+    console.log(`   📦 Total Motions: ${CLASSIC_MOTIONS.length + ADVANCED_MOTIONS.length}`);
+    console.log('');
+    console.log('🔐 Demo Credentials:');
+    console.log('   Email: demo@example.com');
+    console.log('   Password: demo123');
+    console.log('');
+    console.log('🎯 Motion Types Available:');
+    console.log('   CLASSIC (6 bones): idle, walking, running, jumping, waving, dancing, punching, sitting');
+    console.log('   ADVANCED (11 bones): idle, walking, running, jumping, waving, dancing, punching, kicking');
     
     process.exit(0);
   } catch (error) {

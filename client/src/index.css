@@ -4,18 +4,8 @@
 
 @layer base {
   body {
-    @apply transition-colors duration-300;
+    @apply bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-white transition-colors duration-300;
   }
-}
-
-/* Dark mode styles */
-.dark {
-  color-scheme: dark;
-}
-
-/* Light mode overrides */
-:root:not(.dark) {
-  color-scheme: light;
 }
 
 /* Custom scrollbar for both modes */
@@ -34,6 +24,39 @@
 
 ::-webkit-scrollbar-thumb:hover {
   @apply bg-gray-500 dark:bg-gray-500;
+}
+
+/* Range input styling for scrubber */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type="range"]:focus {
+  outline: none;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  @apply bg-blue-500 dark:bg-blue-400 cursor-pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+}
+
+/* Dark mode specific */
+.dark {
+  color-scheme: dark;
+}
+
+/* Light mode specific */
+:root:not(.dark) {
+  color-scheme: light;
 }
 /* :root {
   --text: #6b6375;
