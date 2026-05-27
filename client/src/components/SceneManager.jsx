@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import * as THREE from 'three';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
 import { StickFigureAdvanced } from './StickFigureAdvanced';
@@ -80,13 +81,13 @@ function CharacterInstance({ character, onSelect, isSelected, onUpdate, onRemove
 }
 
 // Simple text component for name tags
-function Text({ children, fontSize, color, anchorX, anchorY, position }) {
+function Text({ children, fontSize, color = '#ffffff', anchorX, anchorY, position }) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
   canvas.width = 512;
   canvas.height = 128;
   context.fillStyle = color;
-  context.font = `${fontSize * 100}px Arial`;
+  context.font = `${fontSize * 450}px Arial`;
   context.fillText(children, 10, 50);
   
   const texture = new THREE.CanvasTexture(canvas);
@@ -103,7 +104,7 @@ export function SceneManager() {
   const [characters, setCharacters] = useState([
     {
       id: 1,
-      name: 'Hero',
+      name: 'Yellow',
       position: [-2, 0, 0],
       motion: null,
       isPlaying: true,
@@ -112,7 +113,7 @@ export function SceneManager() {
     },
     {
       id: 2,
-      name: 'Villain',
+      name: 'Red',
       position: [2, 0, 0],
       motion: null,
       isPlaying: true,
