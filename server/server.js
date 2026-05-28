@@ -57,7 +57,7 @@ async function startServer() {
     console.log('✅ Database connection established');
     
     // Sync models (but don't force - we'll run seed separately)
-    await sequelize.sync({ alter: true });
+    await sequelize.sync({ /*alter: true*/ });
     console.log('✅ Models synchronized');
     
     app.listen(PORT, () => {
