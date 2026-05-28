@@ -76,6 +76,8 @@ export function MotionLibrary() {
       return;
     }
     
+    // CRITICAL: Preserve rootPosition if it exists
+    const rootPos = motionData.rootPosition || null;
     // Set current motion in store - handle both formats
     setCurrentMotion({
       id: motion.id,
@@ -84,7 +86,8 @@ export function MotionLibrary() {
       loop: motion.is_looping === 1 || motion.is_looping === true,
       animation_data: motionData,
       bones: motionData.bones || null,
-      joints: motionData.joints || null
+      joints: motionData.joints || null,
+      rootPosition: rootPos  // Make sure rootPosition is passed
     });
   }, [setCurrentMotion]);
   

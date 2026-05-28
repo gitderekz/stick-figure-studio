@@ -4136,7 +4136,7 @@ async function processExportJob6(jobId) {
     const totalFrames = Math.ceil(duration * fps);
     
     // Generate HTML with continuous animation
-    const htmlContent = generateRenderHTML(motionData, duration, format);
+    const htmlContent = generateRenderHTML6(motionData, duration, format);
     const htmlPath = path.join(framesDir, `render_${jobId}.html`);
     fs.writeFileSync(htmlPath, htmlContent);
     
@@ -4149,7 +4149,7 @@ async function processExportJob6(jobId) {
     
     const page = await browser.newPage();
     await page.setViewport({ width: 1920, height: 1080 });
-    await page.goto(`file://${htmlPath}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.goto(`file://${htmlPath}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     
     // Wait a bit for Three.js to initialize
     await new Promise(resolve => setTimeout(resolve, 2000));
@@ -4291,7 +4291,7 @@ async function processExportJob7(jobId) {
     await page.goto(`file://${htmlPath}`, { waitUntil: 'networkidle0', timeout: 30000 });
     
     // Wait for Three.js to initialize
-    await page.waitForFunction('window.rendererReady === true', { timeout: 10000 });
+    await page.waitForFunction('window.rendererReady === true', { timeout: 50000 });
     
     const frames = [];
     
@@ -4427,9 +4427,9 @@ router.post('/', authenticateToken, async (req, res) => {
     });
     
     // Start async processing
-    processExportJob(job.id);
+    // processExportJob(job.id);
     // processExportJob6(job.id);
-    // processExportJob7(job.id);
+    processExportJob7(job.id);
     
     res.json({ job_id: job.id, message: 'Export started' });
   } catch (error) {

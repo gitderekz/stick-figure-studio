@@ -1,0 +1,399 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body { margin: 0; overflow: hidden; background: #1a1a2e; }
+    canvas { display: block; }
+    .info {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      color: white;
+      font-family: monospace;
+      font-size: 12px;
+      background: rgba(0,0,0,0.5);
+      padding: 5px;
+      border-radius: 5px;
+    }
+  </style>
+</head>
+<body>
+  <div class="info">Rendering: idle | 4s | mp4</div>
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    // ============================================================
+    // PROPORTIONS (Matches MotionEditor exactly)
+    // ============================================================
+    const H = 0.5;
+    const PROPORTIONS = {
+      hipsY: 1.25 * H,
+      shouldersY: 1.25 * H + 1.25 * H * 0.7,
+      torsoLength: 1.25 * H,
+      upperArmLength: 0.625 * H,
+      lowerArmLength: 0.625 * H,
+      upperLegLength: 0.625 * H,
+      lowerLegLength: 0.625 * H,
+      footLength: 0.125 * H,
+      shoulderWidth: 0.1 * H,
+      hipWidth: 0.2 * H,
+      armThickness: 0.05 * H,
+      legThickness: 0.06 * H,
+      torsoThickness: 0.06 * H,
+      headRadius: 0.25 * H,
+      jointRadius: 0.05 * H,
+    };
+    
+    // ============================================================
+    // SETUP SCENE
+    // ============================================================
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a1a2e);
+    
+    const camera = new THREE.PerspectiveCamera(45, 1920/1080, 0.1, 1000);
+    camera.position.set(3, 2, 5);
+    camera.lookAt(0, 1, 0);
+    
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(1920, 1080);
+    renderer.setPixelRatio(1);
+    document.body.appendChild(renderer.domElement);
+    
+    // Lighting
+    const ambientLight = new THREE.AmbientLight(0x404060);
+    scene.add(ambientLight);
+    const mainLight = new THREE.DirectionalLight(0xffffff, 1);
+    mainLight.position.set(5, 10, 7);
+    scene.add(mainLight);
+    const fillLight = new THREE.PointLight(0x4466cc, 0.3);
+    fillLight.position.set(-2, 3, 4);
+    scene.add(fillLight);
+    
+    // Grid helper
+    const gridHelper = new THREE.GridHelper(20, 20, 0x888888, 0x444444);
+    gridHelper.position.y = -0.5;
+    scene.add(gridHelper);
+    
+    // ============================================================
+    // MOTION DATA
+    // ============================================================
+    const motionData = {"name":"idle","duration":4,"loop":true,"joints":{"torso":{"x":[[0.258777438842036,0],[0.50529936000957,0],[0.75947724146181,0],[1.0167175070279324,0],[1.2724265805371133,0],[1.52201088581853,0],[1.7532208864166516,0],[2.0043363837550094,0],[2.261576649321132,0],[2.5438999999762473,0],[2.766870028111729,0],[3.013394939888749,0],[3.24307374842993,0],[3.5347658352772293,0],[3.8057868293558226,0],[4.007904180872061,0]],"y":[[0.258777438842036,0],[0.50529936000957,0],[0.75947724146181,0],[1.0167175070279324,0],[1.2724265805371133,0],[1.52201088581853,0],[1.7532208864166516,0],[2.0043363837550094,0],[2.261576649321132,0],[2.5438999999762473,0],[2.766870028111729,0],[3.013394939888749,0],[3.24307374842993,0],[3.5347658352772293,0],[3.8057868293558226,0],[4.007904180872061,0]],"z":[[0.258777438842036,0],[0.50529936000957,0],[0.75947724146181,0],[1.0167175070279324,0],[1.2724265805371133,0],[1.52201088581853,0],[1.7532208864166516,0],[2.0043363837550094,0],[2.261576649321132,0],[2.5438999999762473,0],[2.766870028111729,0],[3.013394939888749,0],[3.24307374842993,0],[3.5347658352772293,0],[3.8057868293558226,0],[4.007904180872061,0]]},"head":{"x":[],"y":[],"z":[]},"leftShoulder":{"x":[],"y":[],"z":[]},"leftElbow":{"x":[],"y":[],"z":[]},"rightShoulder":{"x":[],"y":[],"z":[]},"rightElbow":{"x":[],"y":[],"z":[]},"leftHip":{"x":[],"y":[],"z":[]},"leftKnee":{"x":[],"y":[],"z":[]},"rightHip":{"x":[],"y":[],"z":[]},"rightKnee":{"x":[],"y":[],"z":[]}},"rootPosition":{"x":-0.0014126612684228768,"y":0.13024087644879812,"z":0}};
+    const duration = 4;
+    
+    // ============================================================
+    // HELPER: Sample keyframes (linear interpolation)
+    // ============================================================
+    function sampleKeyframes(keyframes, time) {
+      if (!keyframes || keyframes.length === 0) return 0;
+      if (keyframes.length === 1) return keyframes[0][1];
+      
+      let prev = keyframes[0];
+      let next = keyframes[keyframes.length - 1];
+      
+      for (let i = 0; i < keyframes.length - 1; i++) {
+        if (time >= keyframes[i][0] && time <= keyframes[i + 1][0]) {
+          prev = keyframes[i];
+          next = keyframes[i + 1];
+          break;
+        }
+      }
+      
+      if (prev[0] === next[0]) return prev[1];
+      const t = (time - prev[0]) / (next[0] - prev[0]);
+      return prev[1] + t * (next[1] - prev[1]);
+    }
+    
+    // ============================================================
+    // HELPER: Get joint rotation at specific time
+    // ============================================================
+    function getJointRotation(jointName, axis, time) {
+      const joint = motionData.joints?.[jointName];
+      if (!joint || !joint[axis]) return 0;
+      return sampleKeyframes(joint[axis], time);
+    }
+    
+    // ============================================================
+    // HELPER: Get root position
+    // ============================================================
+    function getRootPosition(time) {
+      if (!motionData.rootPosition) return { x: 0, z: 0 };
+      return {
+        x: sampleKeyframes(motionData.rootPosition.x, time),
+        z: sampleKeyframes(motionData.rootPosition.z, time)
+      };
+    }
+    
+    // ============================================================
+    // STORE OBJECTS FOR CLEANUP
+    // ============================================================
+    let currentMeshes = [];
+    
+    function clearMeshes() {
+      currentMeshes.forEach(mesh => {
+        if (mesh.parent) scene.remove(mesh);
+      });
+      currentMeshes = [];
+    }
+    
+    // ============================================================
+    // HELPER: Create cylinder between two points
+    // ============================================================
+    function createCylinderBetween(p1, p2, radius, color) {
+      const start = new THREE.Vector3(p1.x, p1.y, p1.z);
+      const end = new THREE.Vector3(p2.x, p2.y, p2.z);
+      const direction = new THREE.Vector3().subVectors(end, start);
+      const length = direction.length();
+      
+      if (length < 0.01) return null;
+      
+      const center = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+      const quaternion = new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        direction.clone().normalize()
+      );
+      
+      const geometry = new THREE.CylinderGeometry(radius, radius, length, 8);
+      const material = new THREE.MeshStandardMaterial({ color: color });
+      const cylinder = new THREE.Mesh(geometry, material);
+      cylinder.position.copy(center);
+      cylinder.quaternion.copy(quaternion);
+      
+      return cylinder;
+    }
+    
+    // ============================================================
+    // MAIN RENDER FUNCTION
+    // ============================================================
+    let lastRenderedTime = -1;
+    
+    function renderStickFigure(time) {
+      // Skip if time hasn't changed significantly
+      if (Math.abs(time - lastRenderedTime) < 0.001 && lastRenderedTime !== -1) return;
+      lastRenderedTime = time;
+      
+      clearMeshes();
+      
+      // Get root position
+      const rootPos = getRootPosition(time);
+      const rootX = rootPos.x;
+      const rootZ = rootPos.z;
+      
+      // Get all joint rotations at this time
+      const leftShoulderZ = getJointRotation('leftShoulder', 'z', time);
+      const leftElbowZ = getJointRotation('leftElbow', 'z', time);
+      const rightShoulderZ = getJointRotation('rightShoulder', 'z', time);
+      const rightElbowZ = getJointRotation('rightElbow', 'z', time);
+      const leftHipZ = getJointRotation('leftHip', 'z', time);
+      const leftKneeZ = getJointRotation('leftKnee', 'z', time);
+      const rightHipZ = getJointRotation('rightHip', 'z', time);
+      const rightKneeZ = getJointRotation('rightKnee', 'z', time);
+      
+      // Accumulated angles (parent + child)
+      const leftElbowAccumulated = leftShoulderZ + leftElbowZ;
+      const rightElbowAccumulated = rightShoulderZ + rightElbowZ;
+      const leftKneeAccumulated = leftHipZ + leftKneeZ;
+      const rightKneeAccumulated = rightHipZ + rightKneeZ;
+      
+      // TORSO
+      const torsoBottom = { x: rootX, y: PROPORTIONS.hipsY, z: rootZ };
+      const torsoTop = { x: rootX, y: torsoBottom.y + PROPORTIONS.torsoLength, z: rootZ };
+      const torso = createCylinderBetween(torsoTop, torsoBottom, PROPORTIONS.torsoThickness, 0xffaa44);
+      if (torso) { scene.add(torso); currentMeshes.push(torso); }
+      
+      // HEAD
+      const headCenter = { x: rootX, y: torsoTop.y + PROPORTIONS.headRadius, z: rootZ };
+      const headGeo = new THREE.SphereGeometry(PROPORTIONS.headRadius, 32, 32);
+      const headMat = new THREE.MeshStandardMaterial({ color: 0xffaa44 });
+      const head = new THREE.Mesh(headGeo, headMat);
+      head.position.set(headCenter.x, headCenter.y, headCenter.z);
+      scene.add(head);
+      currentMeshes.push(head);
+      
+      // Eyes
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+      const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 16), eyeMat);
+      leftEye.position.set(rootX - 0.12, headCenter.y + 0.05, headCenter.z + PROPORTIONS.headRadius - 0.02);
+      scene.add(leftEye);
+      currentMeshes.push(leftEye);
+      
+      const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 16), eyeMat);
+      rightEye.position.set(rootX + 0.12, headCenter.y + 0.05, headCenter.z + PROPORTIONS.headRadius - 0.02);
+      scene.add(rightEye);
+      currentMeshes.push(rightEye);
+      
+      const pupilMat = new THREE.MeshStandardMaterial({ color: 0x000000 });
+      const leftPupil = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 16), pupilMat);
+      leftPupil.position.set(rootX - 0.12, headCenter.y + 0.04, headCenter.z + PROPORTIONS.headRadius + 0.02);
+      scene.add(leftPupil);
+      currentMeshes.push(leftPupil);
+      
+      const rightPupil = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 16), pupilMat);
+      rightPupil.position.set(rootX + 0.12, headCenter.y + 0.04, headCenter.z + PROPORTIONS.headRadius + 0.02);
+      scene.add(rightPupil);
+      currentMeshes.push(rightPupil);
+      
+      // LEFT ARM
+      const leftShoulderPos = { x: rootX - PROPORTIONS.shoulderWidth, y: torsoTop.y - 0.15, z: rootZ };
+      const leftElbowPos = {
+        x: leftShoulderPos.x - Math.sin(leftShoulderZ) * PROPORTIONS.upperArmLength,
+        y: leftShoulderPos.y - Math.cos(leftShoulderZ) * PROPORTIONS.upperArmLength,
+        z: leftShoulderPos.z
+      };
+      const leftWristPos = {
+        x: leftElbowPos.x - Math.sin(leftElbowAccumulated) * PROPORTIONS.lowerArmLength,
+        y: leftElbowPos.y - Math.cos(leftElbowAccumulated) * PROPORTIONS.lowerArmLength,
+        z: leftElbowPos.z
+      };
+      
+      const leftUpperArm = createCylinderBetween(leftShoulderPos, leftElbowPos, PROPORTIONS.armThickness, 0xffaa44);
+      if (leftUpperArm) { scene.add(leftUpperArm); currentMeshes.push(leftUpperArm); }
+      
+      const leftLowerArm = createCylinderBetween(leftElbowPos, leftWristPos, PROPORTIONS.armThickness * 0.9, 0xff9944);
+      if (leftLowerArm) { scene.add(leftLowerArm); currentMeshes.push(leftLowerArm); }
+      
+      // RIGHT ARM
+      const rightShoulderPos = { x: rootX + PROPORTIONS.shoulderWidth, y: torsoTop.y - 0.15, z: rootZ };
+      const rightElbowPos = {
+        x: rightShoulderPos.x + Math.sin(rightShoulderZ) * PROPORTIONS.upperArmLength,
+        y: rightShoulderPos.y - Math.cos(rightShoulderZ) * PROPORTIONS.upperArmLength,
+        z: rightShoulderPos.z
+      };
+      const rightWristPos = {
+        x: rightElbowPos.x + Math.sin(rightElbowAccumulated) * PROPORTIONS.lowerArmLength,
+        y: rightElbowPos.y - Math.cos(rightElbowAccumulated) * PROPORTIONS.lowerArmLength,
+        z: rightElbowPos.z
+      };
+      
+      const rightUpperArm = createCylinderBetween(rightShoulderPos, rightElbowPos, PROPORTIONS.armThickness, 0xffaa44);
+      if (rightUpperArm) { scene.add(rightUpperArm); currentMeshes.push(rightUpperArm); }
+      
+      const rightLowerArm = createCylinderBetween(rightElbowPos, rightWristPos, PROPORTIONS.armThickness * 0.9, 0xff9944);
+      if (rightLowerArm) { scene.add(rightLowerArm); currentMeshes.push(rightLowerArm); }
+      
+      // LEFT LEG
+      const leftHipPos = { x: rootX - PROPORTIONS.hipWidth, y: torsoBottom.y, z: rootZ };
+      const leftKneePos = {
+        x: leftHipPos.x - Math.sin(leftHipZ) * PROPORTIONS.upperLegLength,
+        y: leftHipPos.y - Math.cos(leftHipZ) * PROPORTIONS.upperLegLength,
+        z: leftHipPos.z
+      };
+      const leftAnklePos = {
+        x: leftKneePos.x - Math.sin(leftKneeAccumulated) * PROPORTIONS.lowerLegLength,
+        y: leftKneePos.y - Math.cos(leftKneeAccumulated) * PROPORTIONS.lowerLegLength,
+        z: leftKneePos.z
+      };
+      const leftToePos = {
+        x: leftAnklePos.x,
+        y: leftAnklePos.y - PROPORTIONS.footLength,
+        z: leftAnklePos.z + 0.05
+      };
+      
+      const leftUpperLeg = createCylinderBetween(leftHipPos, leftKneePos, PROPORTIONS.legThickness, 0xffaa44);
+      if (leftUpperLeg) { scene.add(leftUpperLeg); currentMeshes.push(leftUpperLeg); }
+      
+      const leftLowerLeg = createCylinderBetween(leftKneePos, leftAnklePos, PROPORTIONS.legThickness * 0.9, 0xff9944);
+      if (leftLowerLeg) { scene.add(leftLowerLeg); currentMeshes.push(leftLowerLeg); }
+      
+      const leftFoot = createCylinderBetween(leftAnklePos, leftToePos, 0.05, 0xff8844);
+      if (leftFoot) { scene.add(leftFoot); currentMeshes.push(leftFoot); }
+      
+      // RIGHT LEG
+      const rightHipPos = { x: rootX + PROPORTIONS.hipWidth, y: torsoBottom.y, z: rootZ };
+      const rightKneePos = {
+        x: rightHipPos.x + Math.sin(rightHipZ) * PROPORTIONS.upperLegLength,
+        y: rightHipPos.y - Math.cos(rightHipZ) * PROPORTIONS.upperLegLength,
+        z: rightHipPos.z
+      };
+      const rightAnklePos = {
+        x: rightKneePos.x + Math.sin(rightKneeAccumulated) * PROPORTIONS.lowerLegLength,
+        y: rightKneePos.y - Math.cos(rightKneeAccumulated) * PROPORTIONS.lowerLegLength,
+        z: rightKneePos.z
+      };
+      const rightToePos = {
+        x: rightAnklePos.x,
+        y: rightAnklePos.y - PROPORTIONS.footLength,
+        z: rightAnklePos.z + 0.05
+      };
+      
+      const rightUpperLeg = createCylinderBetween(rightHipPos, rightKneePos, PROPORTIONS.legThickness, 0xffaa44);
+      if (rightUpperLeg) { scene.add(rightUpperLeg); currentMeshes.push(rightUpperLeg); }
+      
+      const rightLowerLeg = createCylinderBetween(rightKneePos, rightAnklePos, PROPORTIONS.legThickness * 0.9, 0xff9944);
+      if (rightLowerLeg) { scene.add(rightLowerLeg); currentMeshes.push(rightLowerLeg); }
+      
+      const rightFoot = createCylinderBetween(rightAnklePos, rightToePos, 0.05, 0xff8844);
+      if (rightFoot) { scene.add(rightFoot); currentMeshes.push(rightFoot); }
+      
+      // Joint spheres
+      const jointMat = new THREE.MeshStandardMaterial({ color: 0xff8888 });
+      const jointGeo = new THREE.SphereGeometry(PROPORTIONS.jointRadius, 16, 16);
+      
+      const jointPositions = [
+        leftShoulderPos, rightShoulderPos,
+        leftElbowPos, rightElbowPos,
+        leftHipPos, rightHipPos,
+        leftKneePos, rightKneePos,
+        leftAnklePos, rightAnklePos
+      ];
+      
+      jointPositions.forEach(pos => {
+        const sphere = new THREE.Mesh(jointGeo, jointMat);
+        sphere.position.set(pos.x, pos.y, pos.z);
+        scene.add(sphere);
+        currentMeshes.push(sphere);
+      });
+    }
+    
+    // ============================================================
+    // FRAME RENDERING LOOP (Triggered by external time updates)
+    // ============================================================
+    let currentTime = 0;
+    let frameRequestId = null;
+    
+    // function renderFrame() {
+    //   renderStickFigure(currentTime);
+    //   renderer.render(scene, camera);
+    //   window.frameRendered = true;
+    // }
+    function renderFrame() {
+      window.frameRendered = false;
+
+      renderStickFigure(currentTime);
+      renderer.render(scene, camera);
+
+      window.frameRendered = true;
+    }
+    
+    // Listen for time updates from Puppeteer
+    Object.defineProperty(window, 'currentTime', {
+      set(value) {
+        currentTime = value;
+        renderFrame();
+      },
+      get() {
+        return currentTime;
+      }
+    });
+    
+    Object.defineProperty(window, 'needsRender', {
+      set(value) {
+        if (value) {
+          renderFrame();
+        }
+      }
+    });
+    
+    // Initial render
+    renderStickFigure(0);
+    renderer.render(scene, camera);
+    
+    // Signal that renderer is ready
+    window.rendererReady = true;
+    window.frameRendered = true;
+    
+    console.log('Renderer ready, waiting for frame requests...');
+  </script>
+</body>
+</html>
+  
