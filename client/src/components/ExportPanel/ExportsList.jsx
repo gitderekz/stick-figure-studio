@@ -21,9 +21,10 @@ export function ExportsList() {
     }
   };
   
-  const handleDownload = async (jobId) => {
+  const handleDownload = async (output_url) => {
     try {
-      window.open(`/api/export/download/${jobId}`, '_blank');
+      const backendUrl = 'http://localhost:5000';
+      window.open(`${backendUrl}${output_url}`, '_blank');
     } catch (error) {
       console.error('Download failed:', error);
       alert('Failed to download file');
@@ -85,7 +86,7 @@ export function ExportsList() {
                 <div className="flex space-x-2">
                   {exp.status === 'completed' && (
                     <button
-                      onClick={() => handleDownload(exp.id)}
+                      onClick={() => handleDownload(exp.output_url)}
                       className="p-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
                       title="Download"
                     >

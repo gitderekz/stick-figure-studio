@@ -69,6 +69,7 @@ export function MotionLibrary() {
         return;
       }
     }
+    console.log('MotionData: ',motionData);
     
     // Validate motion data has either bones OR joints
     if (!motionData || (!motionData.bones && !motionData.joints)) {

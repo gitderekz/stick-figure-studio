@@ -3,7 +3,6 @@ import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
 import axios from 'axios';
-import { StickFigureAdvanced } from './components/StickFigureAdvanced';
 import { MotionLibrary } from './components/MotionLibrary/MotionLibrary';
 import { ExportPanel } from './components/ExportPanel/ExportPanel';
 import { SceneManager } from './components/SceneManager';
@@ -11,6 +10,7 @@ import { MotionEditor } from './components/MotionEditor/MotionEditor';
 import { LoginForm } from './components/Auth/LoginForm';
 import { useAnimationStore } from './stores/animationStore';
 import { Play, Square, Save, Sun, Moon, LogOut, User, Sparkles, Settings } from 'lucide-react';
+import { ExportsLibrary } from './components/ExportPanel/ExportsLibrary';
 
 import { CHARACTER_TYPES } from './constants/characterTypes';
 import { StickFigure } from './components/StickFigure';
@@ -1299,6 +1299,9 @@ function App() {
               <Link to="/export" className={`hover:text-blue-600 dark:hover:text-blue-400 transition-colors ${location.pathname === '/export' ? 'text-blue-600 dark:text-blue-400' : 'text-gray-600 dark:text-gray-400'}`}>
                 Export
               </Link>
+              <Link to="/exports" className={`hover:text-blue-600 dark:hover:text-blue-400 transition-colors ${location.pathname === '/exports' ? 'text-blue-600 dark:text-blue-400' : 'text-gray-600 dark:text-gray-400'}`}>
+                My Exports
+              </Link>
               <button
                 onClick={() => {
                   setEditingMotion(currentMotion);
@@ -1375,6 +1378,14 @@ function App() {
           } />
           <Route path="/scenes" element={<SceneManager />} />
           <Route path="/export" element={<ExportPanel onClose={() => window.history.back()} />} />
+          <Route path="/exports" element={
+            <div className="flex-1 p-8 overflow-y-auto">
+              <div className="max-w-4xl mx-auto">
+                <h1 className="text-2xl font-bold mb-6">📁 My Exports</h1>
+                <ExportsLibrary />
+              </div>
+            </div>
+          } />
         </Routes>
       </div>
     );

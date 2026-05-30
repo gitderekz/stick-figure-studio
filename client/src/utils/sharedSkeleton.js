@@ -1,6 +1,8 @@
 // ============================================================
 // SHARED SKELETON SYSTEM - Single source of truth
 // Used by both MotionEditor and StickFigure components
+// FIXED: Proper handling of empty keyframes
+// FIXED: Root position Y calculation
 // ============================================================
 
 import * as THREE from 'three';
@@ -55,13 +57,14 @@ export const PROPORTIONS = {
   headColor: '#ffeeaa',
 };
 
-// Calculate bind pose root Y (pelvis position when feet are on ground)
-export const BIND_POSE_ROOT_Y = PROPORTIONS.upperLegLength + PROPORTIONS.lowerLegLength; // = 1.25
+// BIND POSE - THIS MUST MATCH WHAT MOTIONEDITOR SAVES
+// Looking at your payload, rootPosition.y = 1.25
+export const BIND_POSE_ROOT_Y = 1.25;
 
 // ============================================================
-// JOINT DEFINITIONS - Full FK hierarchy for MotionEditor
+// JOINT DEFINITIONS - Hierarchical structure
 // ============================================================
-export const FULL_JOINTS = [
+export const JOINTS = [
   { name: 'pelvis', parent: null, color: '#ff8866', limits: { z: { min: -0.2, max: 0.2 } }, canTranslate: true, canRotate: true, offset: { x: 0, y: 0, z: 0 } },
   { name: 'waist', parent: 'pelvis', color: '#ffaa77', limits: { z: { min: -0.5, max: 0.5 }, x: { min: -0.3, max: 0.3 } }, canTranslate: false, canRotate: true, offset: { x: 0, y: PROPORTIONS.pelvisToWaist, z: 0 } },
   { name: 'chest', parent: 'waist', color: '#ffcc88', limits: { z: { min: -0.4, max: 0.4 }, x: { min: -0.25, max: 0.25 } }, canTranslate: false, canRotate: true, offset: { x: 0, y: PROPORTIONS.waistToChest, z: 0 } },
@@ -86,91 +89,6 @@ export const FULL_JOINTS = [
   { name: 'rightAnkle', parent: 'rightKnee', color: '#ccaaFF', limits: { z: { min: -0.5, max: 0.5 } }, canTranslate: false, canRotate: true, offset: { x: 0, y: -PROPORTIONS.lowerLegLength, z: 0 } },
   { name: 'rightFoot', parent: 'rightAnkle', color: '#eeddFF', limits: { z: { min: -0.3, max: 0.3 } }, canTranslate: false, canRotate: true, offset: { x: 0, y: 0, z: PROPORTIONS.footLength } },
 ];
-export const JOINTS = FULL_JOINTS;  // For backward compatibility with MotionEditor
-
-
-// ============================================================
-// SIMPLIFIED JOINTS FOR STUDIO COMPATIBILITY
-// Maps full FK joints to the simpler StickFigure.jsx joints
-// ============================================================
-export const SIMPLE_JOINTS = [
-  'torso', 'head', 'leftShoulder', 'leftElbow', 'rightShoulder', 'rightElbow',
-  'leftHip', 'leftKnee', 'rightHip', 'rightKnee'
-];
-
-// Conversion mapping from full FK to simple joints
-export function convertToSimpleRotations(fullRotations) {
-  const simple = {};
-  
-  // Map chest + waist + pelvis rotation to simple torso rotation
-  const pelvisRot = fullRotations.pelvis || { x: 0, y: 0, z: 0 };
-  const waistRot = fullRotations.waist || { x: 0, y: 0, z: 0 };
-  const chestRot = fullRotations.chest || { x: 0, y: 0, z: 0 };
-  
-  // Combined torso rotation (sum of all spine segments)
-  simple.torso = {
-    x: pelvisRot.x + waistRot.x + chestRot.x,
-    y: pelvisRot.y + waistRot.y + chestRot.y,
-    z: pelvisRot.z + waistRot.z + chestRot.z
-  };
-  
-  // Head rotation (neck + head)
-  const neckRot = fullRotations.neck || { x: 0, y: 0, z: 0 };
-  const headRot = fullRotations.head || { x: 0, y: 0, z: 0 };
-  simple.head = {
-    x: neckRot.x + headRot.x,
-    y: neckRot.y + headRot.y,
-    z: neckRot.z + headRot.z
-  };
-  
-  // Direct mapping for limbs (they use same names)
-  simple.leftShoulder = fullRotations.leftShoulder || { x: 0, y: 0, z: 0 };
-  simple.leftElbow = fullRotations.leftElbow || { x: 0, y: 0, z: 0 };
-  simple.rightShoulder = fullRotations.rightShoulder || { x: 0, y: 0, z: 0 };
-  simple.rightElbow = fullRotations.rightElbow || { x: 0, y: 0, z: 0 };
-  simple.leftHip = fullRotations.leftHip || { x: 0, y: 0, z: 0 };
-  simple.leftKnee = fullRotations.leftKnee || { x: 0, y: 0, z: 0 };
-  simple.rightHip = fullRotations.rightHip || { x: 0, y: 0, z: 0 };
-  simple.rightKnee = fullRotations.rightKnee || { x: 0, y: 0, z: 0 };
-  
-  return simple;
-}
-
-// Convert simple rotations (from loaded motion) to full FK rotations
-export function convertToFullRotations(simpleRotations) {
-  const full = {};
-  
-  // Spread simple rotations to matching full joints
-  SIMPLE_JOINTS.forEach(jointName => {
-    if (simpleRotations[jointName]) {
-      full[jointName] = { ...simpleRotations[jointName] };
-    }
-  });
-  
-  // Initialize missing full joints with defaults
-  FULL_JOINTS.forEach(joint => {
-    if (!full[joint.name]) {
-      full[joint.name] = { x: 0, y: 0, z: 0 };
-    }
-  });
-  
-  // If we have simple torso but no spine segments, distribute to pelvis/waist/chest
-  if (simpleRotations.torso && !simpleRotations.pelvis && !simpleRotations.waist && !simpleRotations.chest) {
-    const torsoRot = simpleRotations.torso;
-    // Distribute evenly or just put on chest for simplicity
-    full.chest = { x: torsoRot.x * 0.5, y: torsoRot.y * 0.5, z: torsoRot.z * 0.5 };
-    full.waist = { x: torsoRot.x * 0.3, y: torsoRot.y * 0.3, z: torsoRot.z * 0.3 };
-    full.pelvis = { x: torsoRot.x * 0.2, y: torsoRot.y * 0.2, z: torsoRot.z * 0.2 };
-  }
-  
-  // If we have simple head but no neck
-  if (simpleRotations.head && !full.neck) {
-    full.neck = { x: simpleRotations.head.x * 0.3, y: simpleRotations.head.y * 0.3, z: simpleRotations.head.z * 0.3 };
-    full.head = { x: simpleRotations.head.x * 0.7, y: simpleRotations.head.y * 0.7, z: simpleRotations.head.z * 0.7 };
-  }
-  
-  return full;
-}
 
 // ============================================================
 // DEFAULT BIND POSE
@@ -180,7 +98,7 @@ export const DEFAULT_BIND_POSE = {
   rotations: {}
 };
 
-FULL_JOINTS.forEach(j => {
+JOINTS.forEach(j => {
   DEFAULT_BIND_POSE.rotations[j.name] = { x: 0, y: 0, z: 0 };
 });
 
@@ -213,7 +131,7 @@ export function computeHierarchicalPose(rotations, rootPosition) {
   const nodes = new Map();
   
   // Create all nodes
-  FULL_JOINTS.forEach(joint => {
+  JOINTS.forEach(joint => {
     const rot = rotations?.[joint.name] || { x: 0, y: 0, z: 0 };
     const offset = joint.offset || { x: 0, y: 0, z: 0 };
     nodes.set(joint.name, new TransformNode(joint.name, joint.parent, offset, rot));
@@ -260,23 +178,9 @@ export function computeHierarchicalPose(rotations, rootPosition) {
     }
   };
   
-  FULL_JOINTS.forEach(joint => {
+  JOINTS.forEach(joint => {
     computeNode(nodes.get(joint.name));
   });
-  
-  // Foot grounding clamp
-  const leftFoot = nodes.get('leftFoot');
-  const rightFoot = nodes.get('rightFoot');
-  let lowestFootY = 0;
-  if (leftFoot) lowestFootY = Math.min(lowestFootY, leftFoot.worldPosition.y);
-  if (rightFoot) lowestFootY = Math.min(lowestFootY, rightFoot.worldPosition.y);
-  
-  if (lowestFootY < 0) {
-    const offset = -lowestFootY;
-    nodes.forEach(node => {
-      node.worldPosition.y += offset;
-    });
-  }
   
   // Build result
   const result = {};
@@ -292,10 +196,14 @@ export function computeHierarchicalPose(rotations, rootPosition) {
 }
 
 // ============================================================
-// HELPER: Sample keyframes at a given time
+// FIXED: Sample keyframes - handles empty arrays correctly
 // ============================================================
 export function sampleKeyframes(keyframes, time, duration, loop) {
-  if (!keyframes || keyframes.length === 0) return 0;
+  // CRITICAL FIX: If keyframes is empty or null, return 0
+  if (!keyframes || !Array.isArray(keyframes) || keyframes.length === 0) {
+    return 0;
+  }
+  
   if (keyframes.length === 1) return keyframes[0][1];
   
   let animTime = time;
@@ -319,7 +227,7 @@ export function sampleKeyframes(keyframes, time, duration, loop) {
 }
 
 // ============================================================
-// LOAD ANIMATION INTO STATE - WITH CONVERSION
+// LOAD ANIMATION INTO ROTATIONS - FIXED to handle empty keyframes
 // ============================================================
 export function loadAnimationToState(animData, time, setRotations, setRootPosition) {
   if (!animData) return;
@@ -327,46 +235,26 @@ export function loadAnimationToState(animData, time, setRotations, setRootPositi
   const duration = animData.duration || 2.0;
   const loop = animData.loop !== false;
   
-  // Check if this is a full FK animation or simple animation
-  const isFullFK = animData.joints && Object.keys(animData.joints).some(key => 
-    FULL_JOINTS.some(j => j.name === key)
-  );
+  // Load joint rotations - ALWAYS set value for EVERY joint
+  const newRotations = {};
   
-  let loadedRotations = {};
+  JOINTS.forEach(joint => {
+    const jointData = animData.joints?.[joint.name];
+    if (jointData && jointData.x && jointData.x.length > 0) {
+      // Has keyframes - sample at current time
+      newRotations[joint.name] = {
+        x: sampleKeyframes(jointData.x, time, duration, loop),
+        y: sampleKeyframes(jointData.y, time, duration, loop),
+        z: sampleKeyframes(jointData.z, time, duration, loop),
+      };
+    } else {
+      // CRITICAL FIX: Even if no keyframes, set to 0 (not keep previous)
+      // This ensures joints don't inherit wrong values from previous keyframes
+      newRotations[joint.name] = { x: 0, y: 0, z: 0 };
+    }
+  });
   
-  if (isFullFK) {
-    // Load full FK rotations directly
-    FULL_JOINTS.forEach(joint => {
-      const jointData = animData.joints[joint.name];
-      if (jointData) {
-        loadedRotations[joint.name] = {
-          x: sampleKeyframes(jointData.x, time, duration, loop),
-          y: sampleKeyframes(jointData.y, time, duration, loop),
-          z: sampleKeyframes(jointData.z, time, duration, loop),
-        };
-      } else {
-        loadedRotations[joint.name] = { x: 0, y: 0, z: 0 };
-      }
-    });
-  } else {
-    // Load simple rotations and convert to full FK
-    const simpleRotations = {};
-    SIMPLE_JOINTS.forEach(joint => {
-      const jointData = animData.joints?.[joint];
-      if (jointData) {
-        simpleRotations[joint] = {
-          x: sampleKeyframes(jointData.x, time, duration, loop),
-          y: sampleKeyframes(jointData.y, time, duration, loop),
-          z: sampleKeyframes(jointData.z, time, duration, loop),
-        };
-      } else {
-        simpleRotations[joint] = { x: 0, y: 0, z: 0 };
-      }
-    });
-    loadedRotations = convertToFullRotations(simpleRotations);
-  }
-  
-  setRotations(loadedRotations);
+  setRotations(newRotations);
   
   // Load root position
   let rootX = 0, rootY = BIND_POSE_ROOT_Y, rootZ = 0;
@@ -557,7 +445,7 @@ export function loadAnimationToState(animData, time, setRotations, setRootPositi
 //   }
   
 //   // Propagate transforms
-//   const computeNode = (node) => {
+//   const computeNode1 = (node) => {
 //     if (!node) return;
     
 //     if (node.parent) {
@@ -582,6 +470,71 @@ export function loadAnimationToState(animData, time, setRotations, setRootPositi
 //       }
 //     }
 //   };
+
+//   function computeNode(node) {
+//     if (!node) return;
+
+//     // already solved
+//     if (node._computed) return;
+
+//     // root
+//     if (!node.parent) {
+//         node._computed = true;
+//         return;
+//     }
+
+//     const parentNode = nodes.get(node.parent);
+//     if (!parentNode) return;
+
+//     // ensure parent is computed first
+//     computeNode(parentNode);
+
+//     // rotate local offset by parent world rotation
+//     const rotatedOffset = rotatePointQuaternion(
+//         node.offset,
+//         parentNode.worldRotation
+//     );
+
+//     node.worldPosition = {
+//         x: parentNode.worldPosition.x + rotatedOffset.x,
+//         y: parentNode.worldPosition.y + rotatedOffset.y,
+//         z: parentNode.worldPosition.z + rotatedOffset.z,
+//     };
+
+//     // combine parent rotation + local rotation
+//     const localQuat = new THREE.Quaternion().setFromEuler(
+//         new THREE.Euler(
+//         node.rotation.x,
+//         node.rotation.y,
+//         node.rotation.z,
+//         'XYZ'
+//         )
+//     );
+
+//     const parentQuat = new THREE.Quaternion().setFromEuler(
+//         new THREE.Euler(
+//         parentNode.worldRotation.x,
+//         parentNode.worldRotation.y,
+//         parentNode.worldRotation.z,
+//         'XYZ'
+//         )
+//     );
+
+//     const worldQuat = parentQuat.clone().multiply(localQuat);
+
+//     const worldEuler = new THREE.Euler().setFromQuaternion(
+//         worldQuat,
+//         'XYZ'
+//     );
+
+//     node.worldRotation = {
+//         x: worldEuler.x,
+//         y: worldEuler.y,
+//         z: worldEuler.z,
+//     };
+
+//     node._computed = true;
+//   }
   
 //   JOINTS.forEach(joint => {
 //     computeNode(nodes.get(joint.name));

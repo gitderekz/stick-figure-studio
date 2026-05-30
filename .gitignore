@@ -1,5 +1,6 @@
 #media
 server/exports/
+server/public/exports/
 
 # Dependencies
 node_modules/

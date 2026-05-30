@@ -4,6 +4,7 @@
 // Features: FK hierarchy, undo/redo, ghost frames, recording
 // RESTORED: Jump Mode (Root Y lock toggle)
 // FIXED: Character properly grounded at Y=0
+// FIXED: Store ALL joints when adding keyframes (no empty arrays)
 // ============================================================
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
@@ -553,7 +554,15 @@ export function MotionEditor({ motion, onSave, onClose }) {
     if (motion?.animation_data?.joints) {
       const loadedRotations = {};
       Object.entries(motion.animation_data.joints).forEach(([name, data]) => {
-        if (data.x && data.x.length > 0) loadedRotations[name] = { x: data.x[0][1], y: data.y?.[0]?.[1] || 0, z: data.z?.[0]?.[1] || 0 };
+        if (data.x && data.x.length > 0) {
+          loadedRotations[name] = { 
+            x: data.x[0][1], 
+            y: data.y?.[0]?.[1] || 0, 
+            z: data.z?.[0]?.[1] || 0 
+          };
+        } else {
+          loadedRotations[name] = { x: 0, y: 0, z: 0 };
+        }
       });
       setJointRotations(loadedRotations);
       if (motion.animation_data.duration) setDuration(motion.animation_data.duration);
@@ -632,24 +641,62 @@ export function MotionEditor({ motion, onSave, onClose }) {
     }
   }, [autoKeyframe, isRecording, isPlaying, jumpMode]);
   
+  // ============================================================
+  // FIXED: captureKeyframe - Stores ALL joints, not just changed ones
+  // ============================================================
   const captureKeyframe = useCallback(() => {
     setKeyframes(prev => {
+      // CRITICAL FIX: Store ALL joints with their current values
+      // This prevents interpolation issues in Studio page
+      const allJoints = {};
+      
+      JOINTS.forEach(joint => {
+        const rot = jointRotations[joint.name];
+        if (rot) {
+          allJoints[joint.name] = {
+            x: rot.x,
+            y: rot.y,
+            z: rot.z
+          };
+        } else {
+          allJoints[joint.name] = { x: 0, y: 0, z: 0 };
+        }
+      });
+      
       const newKeyframe = { 
         time: currentTime, 
-        joints: { ...jointRotations }, 
-        rootPosition: { ...rootPosition } 
+        joints: allJoints,  // Store ALL joints (every joint has a value)
+        rootPosition: { ...rootPosition }
       };
+      
       const existingIndex = prev.findIndex(kf => Math.abs(kf.time - currentTime) < 0.05);
-      let updated = existingIndex !== -1 
-        ? [...prev.slice(0, existingIndex), newKeyframe, ...prev.slice(existingIndex + 1)] 
-        : [...prev, newKeyframe];
+      let updated;
+      
+      if (existingIndex !== -1) {
+        // Replace existing keyframe
+        updated = [...prev.slice(0, existingIndex), newKeyframe, ...prev.slice(existingIndex + 1)];
+      } else {
+        // Add new keyframe
+        updated = [...prev, newKeyframe];
+      }
+      
+      // Sort by time
       updated.sort((a, b) => a.time - b.time);
+      
+      // Visual feedback
       const btn = document.getElementById('captureBtn');
-      if (btn) { btn.classList.add('bg-green-600'); setTimeout(() => btn.classList.remove('bg-green-600'), 200); }
+      if (btn) { 
+        btn.classList.add('bg-green-600'); 
+        setTimeout(() => btn.classList.remove('bg-green-600'), 200); 
+      }
+      
       return updated;
     });
-  }, [currentTime, jointRotations, rootPosition]);
+  }, [currentTime, jointRotations, rootPosition, JOINTS]);
   
+  // ============================================================
+  // FIXED: applyKeyframePose - Handles interpolation for ALL joints
+  // ============================================================
   const applyKeyframePose = useCallback((time) => {
     if (isApplyingPoseRef.current || keyframes.length === 0) return;
     isApplyingPoseRef.current = true;
@@ -671,10 +718,22 @@ export function MotionEditor({ motion, onSave, onClose }) {
       const easedT = easeFn(t);
       
       const newRotations = {};
-      Object.keys(prevKf.joints || {}).forEach(jointName => {
-        if (jointLock[jointName]) return;
-        const prevRot = prevKf.joints[jointName];
-        const nextRot = nextKf.joints[jointName];
+      
+      // Interpolate ALL joints (every joint now exists in keyframes)
+      JOINTS.forEach(joint => {
+        const jointName = joint.name;
+        
+        if (jointLock[jointName]) {
+          // Keep existing rotation if locked
+          if (jointRotations[jointName]) {
+            newRotations[jointName] = { ...jointRotations[jointName] };
+          }
+          return;
+        }
+        
+        const prevRot = prevKf.joints?.[jointName];
+        const nextRot = nextKf.joints?.[jointName];
+        
         if (prevRot && nextRot) {
           newRotations[jointName] = {
             x: prevRot.x + (nextRot.x - prevRot.x) * easedT,
@@ -683,9 +742,14 @@ export function MotionEditor({ motion, onSave, onClose }) {
           };
         } else if (prevRot) {
           newRotations[jointName] = { ...prevRot };
+        } else if (nextRot) {
+          newRotations[jointName] = { ...nextRot };
+        } else {
+          newRotations[jointName] = { x: 0, y: 0, z: 0 };
         }
       });
       
+      // Interpolate root position
       let newRootPosition = { ...rootPosition };
       if (prevKf.rootPosition && nextKf.rootPosition) {
         newRootPosition = {
@@ -709,7 +773,7 @@ export function MotionEditor({ motion, onSave, onClose }) {
     } finally {
       setTimeout(() => { isApplyingPoseRef.current = false; }, 16);
     }
-  }, [keyframes, jointLock, rootPosition, interpolationMode, jumpMode]);
+  }, [keyframes, jointLock, rootPosition, interpolationMode, jumpMode, JOINTS]);
   
   // Animation loop
   useEffect(() => {
@@ -754,19 +818,39 @@ export function MotionEditor({ motion, onSave, onClose }) {
   const handleUndo = () => { commandHistory.current.undo(); };
   const handleRedo = () => { commandHistory.current.redo(); };
   
+  // ============================================================
+  // FIXED: convertToAnimationData - Ensures all joints have keyframes
+  // ============================================================
   const convertToAnimationData = () => {
     const data = { name: motionName, duration, loop: true, joints: {} };
-    JOINTS.forEach(j => { data.joints[j.name] = { x: [], y: [], z: [] }; });
+    
+    // Initialize ALL joints with empty arrays
+    JOINTS.forEach(j => { 
+      data.joints[j.name] = { x: [], y: [], z: [] }; 
+    });
+    
     const rootPosData = { x: [], y: [], z: [] };
     
-    keyframes.forEach(kf => {
-      Object.entries(kf.joints).forEach(([name, rot]) => {
-        if (data.joints[name]) {
-          data.joints[name].x.push([kf.time, rot.x]);
-          data.joints[name].y.push([kf.time, rot.y]);
-          data.joints[name].z.push([kf.time, rot.z]);
+    // Sort keyframes by time to ensure proper order
+    const sortedKeyframes = [...keyframes].sort((a, b) => a.time - b.time);
+    
+    sortedKeyframes.forEach(kf => {
+      // Store ALL joints from the keyframe
+      JOINTS.forEach(joint => {
+        const rot = kf.joints[joint.name];
+        if (rot) {
+          data.joints[joint.name].x.push([kf.time, rot.x]);
+          data.joints[joint.name].y.push([kf.time, rot.y]);
+          data.joints[joint.name].z.push([kf.time, rot.z]);
+        } else {
+          // If a joint is missing (shouldn't happen after fix), store zero
+          data.joints[joint.name].x.push([kf.time, 0]);
+          data.joints[joint.name].y.push([kf.time, 0]);
+          data.joints[joint.name].z.push([kf.time, 0]);
         }
       });
+      
+      // Store root position
       if (kf.rootPosition) {
         rootPosData.x.push([kf.time, kf.rootPosition.x]);
         rootPosData.y.push([kf.time, kf.rootPosition.y]);
@@ -777,6 +861,7 @@ export function MotionEditor({ motion, onSave, onClose }) {
     if (rootPosData.x.length > 0) {
       data.rootPosition = rootPosData;
     }
+    
     return data;
   };
   
@@ -1040,7 +1125,7 @@ export function MotionEditor({ motion, onSave, onClose }) {
             <p>• <span className="text-yellow-400">Waist</span> → Bend lower spine</p>
             <p>• <span className="text-green-400">Chest</span> → Upper torso orientation</p>
             <p>• <span className="text-blue-400">Neck</span> + <span className="text-purple-400">Head</span> → Look/nod naturally</p>
-            <p className="text-cyan-400 mt-1">✓ Jump Mode: Hold Shift to lift character off ground!</p>
+            <p className="text-cyan-400 mt-1">✓ Every keyframe stores ALL joints for perfect interpolation!</p>
           </div>
         </div>
         
