@@ -1,55 +1,200 @@
 // ============================================================
 // STICK FIGURE STUDIO - COMPLETE MotionEditor.jsx
-// FIXED: Transactional undo/redo (one command per drag session)
-// FIXED: Restored all axis lock buttons (xy, xz, yz)
+// Uses shared skeleton system for perfect sync with Studio page
+// Features: FK hierarchy, undo/redo, ghost frames, recording
+// RESTORED: Jump Mode (Root Y lock toggle)
+// FIXED: Character properly grounded at Y=0
 // ============================================================
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { OrbitControls, TransformControls, PerspectiveCamera, Sphere, Cylinder } from '@react-three/drei';
+import { OrbitControls, TransformControls, PerspectiveCamera, Sphere, Cylinder, Box } from '@react-three/drei';
 import * as THREE from 'three';
 import { Timeline } from '../AnimationTimeline/Timeline';
 import { CHARACTER_TYPES } from '../../constants/characterTypes';
 import { 
   Save, Camera, Play, Square, RotateCcw, Bone, Trash2, List, 
-  Move, RotateCw, Maximize, Lock, Unlock, Eye, EyeOff,
+  Move, RotateCw, Lock, Unlock, Eye, EyeOff,
   Globe, Undo, Redo, Target, Sparkles, Lock as LockIcon,
   MoveHorizontal, MoveVertical, AlertTriangle, Radio
 } from 'lucide-react';
 
+// Import shared skeleton system
+import { 
+  PROPORTIONS, 
+  JOINTS, 
+  DEFAULT_BIND_POSE,
+  BIND_POSE_ROOT_Y,
+  computeHierarchicalPose,
+  sampleKeyframes
+} from '../../utils/sharedSkeleton';
+
 // ============================================================
-// PROPORTIONS
+// INTERPOLATION MODES - Animation curves
 // ============================================================
-const H = 0.5;
-const PROPORTIONS = {
-  feetY: 0, anklesY: 0.125 * H, kneesY: 0.625 * H, hipsY: 1.25 * H,
-  waistY: 1.5 * H, shouldersY: 1.25 * H + 1.25 * H * 0.7,
-  neckY: 2.125 * H, headTopY: 2.5 * H,
-  footLength: 0.125 * H, lowerLegLength: 0.625 * H, upperLegLength: 0.625 * H,
-  lowerArmLength: 0.625 * H, upperArmLength: 0.625 * H, torsoLength: 1.25 * H,
-  neckLength: 0.25 * H, shoulderWidth: 0.1 * H, hipWidth: 0.2 * H,
-  armThickness: 0.05 * H, legThickness: 0.06 * H, torsoThickness: 0.06 * H,
-  headRadius: 0.25 * H, jointRadius: 0.05 * H,
+const INTERPOLATION_MODES = {
+  linear: t => t,
+  easeIn: t => t * t,
+  easeOut: t => 1 - (1 - t) * (1 - t),
+  easeInOut: t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2,
+  smoothstep: t => t * t * (3 - 2 * t)
 };
 
 // ============================================================
-// JOINT DEFINITIONS
+// HELPER: Render cylinder between two points with opacity
 // ============================================================
-const JOINTS = [
-  { name: 'torso', parent: null, color: 'rgb(255, 68, 208)', limits: { z: { min: -0.3, max: 0.3 } }, canTranslate: true, canRotate: true },
-  { name: 'head', parent: 'torso', color: '#e10e0e', limits: { z: { min: -0.5, max: 0.5 }, x: { min: -0.3, max: 0.3 } }, canTranslate: false, canRotate: true },
-  { name: 'leftShoulder', parent: 'torso', color: '#63ff44', limits: { z: { min: -1.8, max: 0.8 }, x: { min: -0.5, max: 0.8 } }, canTranslate: false, canRotate: true },
-  { name: 'leftElbow', parent: 'leftShoulder', color: '#63ff44', limits: { z: { min: -1.2, max: 0.5 } }, canTranslate: false, canRotate: true },
-  { name: 'rightShoulder', parent: 'torso', color: '#63ff44', limits: { z: { min: -0.8, max: 1.8 }, x: { min: -0.8, max: 0.5 } }, canTranslate: false, canRotate: true },
-  { name: 'rightElbow', parent: 'rightShoulder', color: '#63ff44', limits: { z: { min: -0.5, max: 1.2 } }, canTranslate: false, canRotate: true },
-  { name: 'leftHip', parent: 'torso', color: '#5444ff', limits: { z: { min: -1.2, max: 1.0 } }, canTranslate: false, canRotate: true },
-  { name: 'leftKnee', parent: 'leftHip', color: '#5444ff', limits: { z: { min: -0.8, max: 0.8 } }, canTranslate: false, canRotate: true },
-  { name: 'rightHip', parent: 'torso', color: '#5444ff', limits: { z: { min: -1.0, max: 1.2 } }, canTranslate: false, canRotate: true },
-  { name: 'rightKnee', parent: 'rightHip', color: '#5444ff', limits: { z: { min: -0.8, max: 0.8 } }, canTranslate: false, canRotate: true },
-];
+function renderBoneBetweenPoints(start, end, radius, boneColor, key, opacity = 1) {
+  if (!start || !end) return null;
+  const startVec = new THREE.Vector3(start.x, start.y, start.z);
+  const endVec = new THREE.Vector3(end.x, end.y, end.z);
+  const direction = new THREE.Vector3().subVectors(endVec, startVec);
+  const length = direction.length();
+  if (length < 0.01) return null;
+  const center = new THREE.Vector3().addVectors(startVec, endVec).multiplyScalar(0.5);
+  const quaternion = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    direction.clone().normalize()
+  );
+  return (
+    <group key={key} position={center} quaternion={quaternion}>
+      <Cylinder args={[radius, radius, length, 8]}>
+        <meshStandardMaterial color={boneColor} roughness={0.4} metalness={0.1} transparent={opacity < 1} opacity={opacity} />
+      </Cylinder>
+    </group>
+  );
+}
 
 // ============================================================
-// COMMAND CLASS FOR UNDO/REDO (Transactional - stores before/after states)
+// CHARACTER PREVIEW with proper FK rendering
+// ============================================================
+function CharacterPreview({ rotations, rootPosition, color = '#ffaa44', opacity = 1 }) {
+  const pose = useMemo(() => {
+    return computeHierarchicalPose(rotations, rootPosition || { x: 0, y: BIND_POSE_ROOT_Y, z: 0 });
+  }, [rotations, rootPosition]);
+  
+  const getPos = (name) => pose[name]?.position || { x: 0, y: 0, z: 0 };
+  const getRot = (name) => pose[name]?.rotation || { x: 0, y: 0, z: 0 };
+  
+  return (
+    <group>
+      {/* Debug marker at pelvis position */}
+      <mesh position={[getPos('pelvis').x, getPos('pelvis').y, getPos('pelvis').z]}>
+        <sphereGeometry args={[0.08, 8, 8]} />
+        <meshStandardMaterial color="red" emissive="red" emissiveIntensity={0.3} />
+      </mesh>
+      
+      {/* Pelvis */}
+      {pose.pelvis && (
+        <group position={[pose.pelvis.position.x, pose.pelvis.position.y, pose.pelvis.position.z]}>
+          <Box args={[PROPORTIONS.pelvisWidth, PROPORTIONS.pelvisHeight, PROPORTIONS.pelvisWidth * 0.8]}>
+            <meshStandardMaterial color={PROPORTIONS.pelvisColor} roughness={0.3} transparent={opacity < 1} opacity={opacity} />
+          </Box>
+        </group>
+      )}
+      
+      {/* Waist to Pelvis connection */}
+      {pose.waist && pose.pelvis && (
+        renderBoneBetweenPoints(pose.pelvis.position, pose.waist.position, PROPORTIONS.legThickness * 0.8, PROPORTIONS.waistColor, 'waistBone', opacity)
+      )}
+      
+      {/* Chest to Waist connection */}
+      {pose.chest && pose.waist && (
+        renderBoneBetweenPoints(pose.waist.position, pose.chest.position, PROPORTIONS.armThickness, PROPORTIONS.chestColor, 'chestBone', opacity)
+      )}
+      
+      {/* Neck */}
+      {pose.neck && pose.chest && (
+        renderBoneBetweenPoints(pose.chest.position, pose.neck.position, PROPORTIONS.neckRadius, PROPORTIONS.neckColor, 'neckBone', opacity)
+      )}
+      
+      {/* Head */}
+      {pose.head && (
+        <group position={[pose.head.position.x, pose.head.position.y + PROPORTIONS.headRadius, pose.head.position.z]} rotation={[getRot('head').x, getRot('head').y, getRot('head').z]}>
+          <Sphere args={[PROPORTIONS.headRadius, 32, 32]}>
+            <meshStandardMaterial color={PROPORTIONS.headColor} roughness={0.2} transparent={opacity < 1} opacity={opacity} />
+          </Sphere>
+          <Sphere args={[0.05, 24, 24]} position={[-0.12, 0.1, PROPORTIONS.headRadius]}>
+            <meshStandardMaterial color="white" transparent={opacity < 1} opacity={opacity} />
+          </Sphere>
+          <Sphere args={[0.05, 24, 24]} position={[0.12, 0.1, PROPORTIONS.headRadius]}>
+            <meshStandardMaterial color="white" transparent={opacity < 1} opacity={opacity} />
+          </Sphere>
+          <Sphere args={[0.03, 24, 24]} position={[-0.12, 0.1, PROPORTIONS.headRadius + 0.02]}>
+            <meshStandardMaterial color="black" transparent={opacity < 1} opacity={opacity} />
+          </Sphere>
+          <Sphere args={[0.03, 24, 24]} position={[0.12, 0.1, PROPORTIONS.headRadius + 0.02]}>
+            <meshStandardMaterial color="black" transparent={opacity < 1} opacity={opacity} />
+          </Sphere>
+        </group>
+      )}
+      
+      {/* Left Arm */}
+      {pose.leftShoulder && pose.leftElbow && renderBoneBetweenPoints(pose.leftShoulder.position, pose.leftElbow.position, PROPORTIONS.armThickness, '#88ffaa', 'leftUpperArm', opacity)}
+      {pose.leftElbow && pose.leftWrist && renderBoneBetweenPoints(pose.leftElbow.position, pose.leftWrist.position, PROPORTIONS.armThickness * 0.8, '#66ffcc', 'leftLowerArm', opacity)}
+      
+      {/* Right Arm */}
+      {pose.rightShoulder && pose.rightElbow && renderBoneBetweenPoints(pose.rightShoulder.position, pose.rightElbow.position, PROPORTIONS.armThickness, '#88ffaa', 'rightUpperArm', opacity)}
+      {pose.rightElbow && pose.rightWrist && renderBoneBetweenPoints(pose.rightElbow.position, pose.rightWrist.position, PROPORTIONS.armThickness * 0.8, '#66ffcc', 'rightLowerArm', opacity)}
+      
+      {/* Left Leg */}
+      {pose.leftHip && pose.leftKnee && renderBoneBetweenPoints(pose.leftHip.position, pose.leftKnee.position, PROPORTIONS.legThickness, '#8866ff', 'leftUpperLeg', opacity)}
+      {pose.leftKnee && pose.leftAnkle && renderBoneBetweenPoints(pose.leftKnee.position, pose.leftAnkle.position, PROPORTIONS.legThickness * 0.8, '#aa88ff', 'leftLowerLeg', opacity)}
+      {pose.leftAnkle && pose.leftFoot && renderBoneBetweenPoints(pose.leftAnkle.position, pose.leftFoot.position, 0.05, '#ccaaFF', 'leftFoot', opacity)}
+      
+      {/* Right Leg */}
+      {pose.rightHip && pose.rightKnee && renderBoneBetweenPoints(pose.rightHip.position, pose.rightKnee.position, PROPORTIONS.legThickness, '#8866ff', 'rightUpperLeg', opacity)}
+      {pose.rightKnee && pose.rightAnkle && renderBoneBetweenPoints(pose.rightKnee.position, pose.rightAnkle.position, PROPORTIONS.legThickness * 0.8, '#aa88ff', 'rightLowerLeg', opacity)}
+      {pose.rightAnkle && pose.rightFoot && renderBoneBetweenPoints(pose.rightAnkle.position, pose.rightFoot.position, 0.05, '#ccaaFF', 'rightFoot', opacity)}
+      
+      {/* Joint spheres for visual feedback */}
+      {Object.entries(pose).map(([name, data]) => (
+        <Sphere key={name} args={[PROPORTIONS.jointRadius * 0.8, 12, 12]} position={[data.position.x, data.position.y, data.position.z]}>
+          <meshStandardMaterial color="#ffaa66" roughness={0.3} transparent={opacity < 1} opacity={opacity * 0.5} />
+        </Sphere>
+      ))}
+    </group>
+  );
+}
+
+// ============================================================
+// CUSTOM ORBIT CONTROLS
+// ============================================================
+function CustomOrbitControls({ cameraLockHorizontal, cameraLockVertical }) {
+  const controlsRef = useRef();
+  const lockedAzimuthRef = useRef(null);
+  const lockedPolarRef = useRef(null);
+
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    if (cameraLockHorizontal) {
+      if (lockedAzimuthRef.current === null) lockedAzimuthRef.current = controls.getAzimuthalAngle();
+    } else lockedAzimuthRef.current = null;
+    if (cameraLockVertical) {
+      if (lockedPolarRef.current === null) lockedPolarRef.current = controls.getPolarAngle();
+    } else lockedPolarRef.current = null;
+    if (lockedAzimuthRef.current !== null) {
+      controls.minAzimuthAngle = lockedAzimuthRef.current;
+      controls.maxAzimuthAngle = lockedAzimuthRef.current;
+    } else {
+      controls.minAzimuthAngle = -Infinity;
+      controls.maxAzimuthAngle = Infinity;
+    }
+    if (lockedPolarRef.current !== null) {
+      controls.minPolarAngle = lockedPolarRef.current;
+      controls.maxPolarAngle = lockedPolarRef.current;
+    } else {
+      controls.minPolarAngle = 0;
+      controls.maxPolarAngle = Math.PI;
+    }
+    controls.update();
+  }, [cameraLockHorizontal, cameraLockVertical]);
+
+  return <OrbitControls ref={controlsRef} enablePan enableZoom enableRotate zoomSpeed={1.2} panSpeed={0.8} rotateSpeed={1} />;
+}
+
+// ============================================================
+// COMMAND CLASS FOR UNDO/REDO
 // ============================================================
 class TransformCommand {
   constructor(jointName, oldRotation, newRotation, oldRootPosition, newRootPosition, onUpdate, onRootUpdate) {
@@ -88,14 +233,12 @@ class CommandHistory {
     this.maxSize = maxSize;
   }
   
-  // PUSH a command WITHOUT executing it (for drag-end commits)
   push(command) {
     this.undoStack.push(command);
     this.redoStack = [];
     if (this.undoStack.length > this.maxSize) this.undoStack.shift();
   }
   
-  // EXECUTE and push (for programmatic changes like reset)
   executeAndPush(command) {
     command.execute();
     this.undoStack.push(command);
@@ -133,235 +276,14 @@ class CommandHistory {
 }
 
 // ============================================================
-// SKELETON COMPUTATION
-// ============================================================
-function computeSkeletonPose(rotations, rootPosition = { x: 0, y: 0, z: 0 }) {
-  const r = rotations || {};
-  const torsoPos = { x: rootPosition.x, y: rootPosition.y + PROPORTIONS.hipsY, z: rootPosition.z };
-  const headPos = { x: torsoPos.x, y: torsoPos.y + PROPORTIONS.torsoLength, z: torsoPos.z };
-  
-  const leftShoulderPos = { x: torsoPos.x - PROPORTIONS.shoulderWidth, y: torsoPos.y + PROPORTIONS.torsoLength * 0.7, z: torsoPos.z };
-  const leftShoulderAngle = r.leftShoulder?.z || 0;
-  const leftElbowPos = {
-    x: leftShoulderPos.x - Math.sin(leftShoulderAngle) * PROPORTIONS.upperArmLength,
-    y: leftShoulderPos.y - Math.cos(leftShoulderAngle) * PROPORTIONS.upperArmLength,
-    z: leftShoulderPos.z,
-  };
-  const leftElbowAngle = leftShoulderAngle + (r.leftElbow?.z || 0);
-  const leftWristPos = {
-    x: leftElbowPos.x - Math.sin(leftElbowAngle) * PROPORTIONS.lowerArmLength,
-    y: leftElbowPos.y - Math.cos(leftElbowAngle) * PROPORTIONS.lowerArmLength,
-    z: leftElbowPos.z,
-  };
-  
-  const rightShoulderPos = { x: torsoPos.x + PROPORTIONS.shoulderWidth, y: torsoPos.y + PROPORTIONS.torsoLength * 0.7, z: torsoPos.z };
-  const rightShoulderAngle = r.rightShoulder?.z || 0;
-  const rightElbowPos = {
-    x: rightShoulderPos.x + Math.sin(rightShoulderAngle) * PROPORTIONS.upperArmLength,
-    y: rightShoulderPos.y - Math.cos(rightShoulderAngle) * PROPORTIONS.upperArmLength,
-    z: rightShoulderPos.z,
-  };
-  const rightElbowAngle = rightShoulderAngle + (r.rightElbow?.z || 0);
-  const rightWristPos = {
-    x: rightElbowPos.x + Math.sin(rightElbowAngle) * PROPORTIONS.lowerArmLength,
-    y: rightElbowPos.y - Math.cos(rightElbowAngle) * PROPORTIONS.lowerArmLength,
-    z: rightElbowPos.z,
-  };
-  
-  const leftHipPos = { x: torsoPos.x - PROPORTIONS.hipWidth, y: torsoPos.y, z: torsoPos.z };
-  const leftHipAngle = r.leftHip?.z || 0;
-  const leftKneePos = {
-    x: leftHipPos.x - Math.sin(leftHipAngle) * PROPORTIONS.upperLegLength,
-    y: leftHipPos.y - Math.cos(leftHipAngle) * PROPORTIONS.upperLegLength,
-    z: leftHipPos.z,
-  };
-  const leftKneeAngle = leftHipAngle + (r.leftKnee?.z || 0);
-  const leftAnklePos = {
-    x: leftKneePos.x - Math.sin(leftKneeAngle) * PROPORTIONS.lowerLegLength,
-    y: leftKneePos.y - Math.cos(leftKneeAngle) * PROPORTIONS.lowerLegLength,
-    z: leftKneePos.z,
-  };
-  const leftAnkleAngle = leftKneeAngle;
-  const leftToePos = {
-    x: leftAnklePos.x - Math.sin(leftAnkleAngle) * PROPORTIONS.footLength,
-    y: leftAnklePos.y - Math.cos(leftAnkleAngle) * PROPORTIONS.footLength,
-    z: leftAnklePos.z + 0.05,
-  };
-  
-  const rightHipPos = { x: torsoPos.x + PROPORTIONS.hipWidth, y: torsoPos.y, z: torsoPos.z };
-  const rightHipAngle = r.rightHip?.z || 0;
-  const rightKneePos = {
-    x: rightHipPos.x + Math.sin(rightHipAngle) * PROPORTIONS.upperLegLength,
-    y: rightHipPos.y - Math.cos(rightHipAngle) * PROPORTIONS.upperLegLength,
-    z: rightHipPos.z,
-  };
-  const rightKneeAngle = rightHipAngle + (r.rightKnee?.z || 0);
-  const rightAnklePos = {
-    x: rightKneePos.x + Math.sin(rightKneeAngle) * PROPORTIONS.lowerLegLength,
-    y: rightKneePos.y - Math.cos(rightKneeAngle) * PROPORTIONS.lowerLegLength,
-    z: rightKneePos.z,
-  };
-  const rightAnkleAngle = rightKneeAngle;
-  const rightToePos = {
-    x: rightAnklePos.x + Math.sin(rightAnkleAngle) * PROPORTIONS.footLength,
-    y: rightAnklePos.y - Math.cos(rightAnkleAngle) * PROPORTIONS.footLength,
-    z: rightAnklePos.z + 0.05,
-  };
-  
-  return {
-    torsoPos, headPos,
-    leftShoulderPos, leftElbowPos, leftWristPos,
-    rightShoulderPos, rightElbowPos, rightWristPos,
-    leftHipPos, leftKneePos, leftAnklePos, leftToePos,
-    rightHipPos, rightKneePos, rightAnklePos, rightToePos,
-    leftShoulderAngle, leftElbowAngle, rightShoulderAngle, rightElbowAngle,
-    leftHipAngle, leftKneeAngle, rightHipAngle, rightKneeAngle,
-  };
-}
-
-// ============================================================
-// HELPER: Render cylinder between two points with opacity support
-// ============================================================
-function renderBoneBetweenPoints(start, end, radius, boneColor, key, opacity = 1) {
-  if (!start || !end) return null;
-  const startVec = new THREE.Vector3(start.x, start.y, start.z);
-  const endVec = new THREE.Vector3(end.x, end.y, end.z);
-  const direction = new THREE.Vector3().subVectors(endVec, startVec);
-  const length = direction.length();
-  if (length < 0.01) return null;
-  const center = new THREE.Vector3().addVectors(startVec, endVec).multiplyScalar(0.5);
-  const quaternion = new THREE.Quaternion().setFromUnitVectors(
-    new THREE.Vector3(0, 1, 0),
-    direction.clone().normalize()
-  );
-  return (
-    <group key={key} position={center} quaternion={quaternion}>
-      <Cylinder args={[radius, radius, length, 8]}>
-        <meshStandardMaterial color={boneColor} roughness={0.4} metalness={0.1} transparent={opacity < 1} opacity={opacity} />
-      </Cylinder>
-    </group>
-  );
-}
-
-// ============================================================
-// CHARACTER PREVIEW (with opacity for ghost frames)
-// ============================================================
-function CharacterPreview({ rotations, rootPosition, color = '#ffaa44', opacity = 1 }) {
-  const pose = computeSkeletonPose(rotations, rootPosition || { x: 0, y: 0, z: 0 });
-  
-  return (
-    <group>
-      {/* Torso */}
-      {renderBoneBetweenPoints(pose.torsoPos, { x: pose.torsoPos.x, y: pose.torsoPos.y + PROPORTIONS.torsoLength, z: pose.torsoPos.z }, PROPORTIONS.torsoThickness, color, 'torso', opacity)}
-      
-      {/* Head */}
-      <group position={[pose.headPos.x, pose.headPos.y + PROPORTIONS.headRadius, pose.headPos.z]}>
-        <Sphere args={[PROPORTIONS.headRadius, 32, 32]}>
-          <meshStandardMaterial color={color} roughness={0.2} transparent={opacity < 1} opacity={opacity} />
-        </Sphere>
-        <Sphere args={[0.04, 16, 16]} position={[-0.08, 0.08, PROPORTIONS.headRadius + 0.01]}>
-          <meshStandardMaterial color="white" transparent={opacity < 1} opacity={opacity} />
-        </Sphere>
-        <Sphere args={[0.04, 16, 16]} position={[0.08, 0.08, PROPORTIONS.headRadius + 0.01]}>
-          <meshStandardMaterial color="white" transparent={opacity < 1} opacity={opacity} />
-        </Sphere>
-        <Sphere args={[0.025, 16, 16]} position={[-0.08, 0.08, PROPORTIONS.headRadius + 0.05]}>
-          <meshStandardMaterial color="black" transparent={opacity < 1} opacity={opacity} />
-        </Sphere>
-        <Sphere args={[0.025, 16, 16]} position={[0.08, 0.08, PROPORTIONS.headRadius + 0.05]}>
-          <meshStandardMaterial color="black" transparent={opacity < 1} opacity={opacity} />
-        </Sphere>
-      </group>
-      
-      {/* Arms */}
-      {renderBoneBetweenPoints(pose.leftShoulderPos, pose.leftElbowPos, PROPORTIONS.armThickness, color, 'leftUpperArm', opacity)}
-      {renderBoneBetweenPoints(pose.leftElbowPos, pose.leftWristPos, PROPORTIONS.armThickness * 0.9, '#ff9944', 'leftLowerArm', opacity)}
-      {renderBoneBetweenPoints(pose.rightShoulderPos, pose.rightElbowPos, PROPORTIONS.armThickness, color, 'rightUpperArm', opacity)}
-      {renderBoneBetweenPoints(pose.rightElbowPos, pose.rightWristPos, PROPORTIONS.armThickness * 0.9, '#ff9944', 'rightLowerArm', opacity)}
-      
-      {/* Legs */}
-      {renderBoneBetweenPoints(pose.leftHipPos, pose.leftKneePos, PROPORTIONS.legThickness, color, 'leftUpperLeg', opacity)}
-      {renderBoneBetweenPoints(pose.leftKneePos, pose.leftAnklePos, PROPORTIONS.legThickness * 0.9, '#ff9944', 'leftLowerLeg', opacity)}
-      {renderBoneBetweenPoints(pose.leftAnklePos, pose.leftToePos, 0.04, '#ff8844', 'leftFoot', opacity)}
-      {renderBoneBetweenPoints(pose.rightHipPos, pose.rightKneePos, PROPORTIONS.legThickness, color, 'rightUpperLeg', opacity)}
-      {renderBoneBetweenPoints(pose.rightKneePos, pose.rightAnklePos, PROPORTIONS.legThickness * 0.9, '#ff9944', 'rightLowerLeg', opacity)}
-      {renderBoneBetweenPoints(pose.rightAnklePos, pose.rightToePos, 0.04, '#ff8844', 'rightFoot', opacity)}
-      
-      {/* Joint spheres */}
-      <Sphere args={[PROPORTIONS.jointRadius, 16, 16]} position={[pose.leftShoulderPos.x, pose.leftShoulderPos.y, pose.leftShoulderPos.z]}>
-        <meshStandardMaterial color="#ff8888" roughness={0.3} transparent={opacity < 1} opacity={opacity} />
-      </Sphere>
-      <Sphere args={[PROPORTIONS.jointRadius, 16, 16]} position={[pose.rightShoulderPos.x, pose.rightShoulderPos.y, pose.rightShoulderPos.z]}>
-        <meshStandardMaterial color="#ff8888" roughness={0.3} transparent={opacity < 1} opacity={opacity} />
-      </Sphere>
-      <Sphere args={[PROPORTIONS.jointRadius, 16, 16]} position={[pose.leftElbowPos.x, pose.leftElbowPos.y, pose.leftElbowPos.z]}>
-        <meshStandardMaterial color="#ffaa66" roughness={0.3} transparent={opacity < 1} opacity={opacity} />
-      </Sphere>
-      <Sphere args={[PROPORTIONS.jointRadius, 16, 16]} position={[pose.rightElbowPos.x, pose.rightElbowPos.y, pose.rightElbowPos.z]}>
-        <meshStandardMaterial color="#ffaa66" roughness={0.3} transparent={opacity < 1} opacity={opacity} />
-      </Sphere>
-      <Sphere args={[PROPORTIONS.jointRadius, 16, 16]} position={[pose.leftHipPos.x, pose.leftHipPos.y, pose.leftHipPos.z]}>
-        <meshStandardMaterial color="#ff8888" roughness={0.3} transparent={opacity < 1} opacity={opacity} />
-      </Sphere>
-      <Sphere args={[PROPORTIONS.jointRadius, 16, 16]} position={[pose.rightHipPos.x, pose.rightHipPos.y, pose.rightHipPos.z]}>
-        <meshStandardMaterial color="#ff8888" roughness={0.3} transparent={opacity < 1} opacity={opacity} />
-      </Sphere>
-      <Sphere args={[PROPORTIONS.jointRadius, 16, 16]} position={[pose.leftKneePos.x, pose.leftKneePos.y, pose.leftKneePos.z]}>
-        <meshStandardMaterial color="#ffaa66" roughness={0.3} transparent={opacity < 1} opacity={opacity} />
-      </Sphere>
-      <Sphere args={[PROPORTIONS.jointRadius, 16, 16]} position={[pose.rightKneePos.x, pose.rightKneePos.y, pose.rightKneePos.z]}>
-        <meshStandardMaterial color="#ffaa66" roughness={0.3} transparent={opacity < 1} opacity={opacity} />
-      </Sphere>
-    </group>
-  );
-}
-
-// ============================================================
-// CUSTOM ORBIT CONTROLS (with zoom and lock capabilities)
-// ============================================================
-function CustomOrbitControls({ cameraLockHorizontal, cameraLockVertical }) {
-  const controlsRef = useRef();
-  const lockedAzimuthRef = useRef(null);
-  const lockedPolarRef = useRef(null);
-
-  useEffect(() => {
-    const controls = controlsRef.current;
-    if (!controls) return;
-    if (cameraLockHorizontal) {
-      if (lockedAzimuthRef.current === null) lockedAzimuthRef.current = controls.getAzimuthalAngle();
-    } else lockedAzimuthRef.current = null;
-    if (cameraLockVertical) {
-      if (lockedPolarRef.current === null) lockedPolarRef.current = controls.getPolarAngle();
-    } else lockedPolarRef.current = null;
-    if (lockedAzimuthRef.current !== null) {
-      controls.minAzimuthAngle = lockedAzimuthRef.current;
-      controls.maxAzimuthAngle = lockedAzimuthRef.current;
-    } else {
-      controls.minAzimuthAngle = -Infinity;
-      controls.maxAzimuthAngle = Infinity;
-    }
-    if (lockedPolarRef.current !== null) {
-      controls.minPolarAngle = lockedPolarRef.current;
-      controls.maxPolarAngle = lockedPolarRef.current;
-    } else {
-      controls.minPolarAngle = 0;
-      controls.maxPolarAngle = Math.PI;
-    }
-    controls.update();
-  }, [cameraLockHorizontal, cameraLockVertical]);
-
-  return <OrbitControls ref={controlsRef} enablePan enableZoom enableRotate zoomSpeed={1.2} panSpeed={0.8} rotateSpeed={1} />;
-}
-
-// ============================================================
-// TRANSFORMABLE JOINT - Transactional undo/redo (preview vs commit)
+// TRANSFORMABLE JOINT - With FK support
 // ============================================================
 function TransformableJoint({ 
   joint, rotation, onRotatePreview, onRotateCommit, 
   onTranslatePreview, onTranslateCommit, selected, onSelect, 
   color, transformSpace, axisLock, visible, locked, 
   snapEnabled, snapValue, strictMode, onStrictViolation, 
-  rootPosition, allRotations, torsoTransformMode 
+  rootPosition, allRotations, pelvisTransformMode 
 }) {
   const groupRef = useRef();
   const dragStartState = useRef(null);
@@ -380,36 +302,27 @@ function TransformableJoint({
     return clamped;
   };
   
-  const getJointPosition = () => {
-    const pose = computeSkeletonPose(allRotations || {}, rootPosition || { x: 0, y: 0, z: 0 });
-    const posMap = { 
-      torso: pose.torsoPos, head: pose.headPos, 
-      leftShoulder: pose.leftShoulderPos, rightShoulder: pose.rightShoulderPos, 
-      leftElbow: pose.leftElbowPos, rightElbow: pose.rightElbowPos, 
-      leftHip: pose.leftHipPos, rightHip: pose.rightHipPos, 
-      leftKnee: pose.leftKneePos, rightKnee: pose.rightKneePos 
-    };
-    const pos = posMap[joint.name];
-    return pos ? [pos.x, pos.y, pos.z] : [0, 0, 0];
-  };
+  // Get current world position from FK system
+  const currentPos = useMemo(() => {
+    const pose = computeHierarchicalPose(allRotations || {}, rootPosition || { x: 0, y: BIND_POSE_ROOT_Y, z: 0 });
+    return pose[joint.name]?.position || { x: 0, y: 0, z: 0 };
+  }, [allRotations, rootPosition, joint.name]);
   
-  const position = getJointPosition();
   const currentRot = rotation || { x: 0, y: 0, z: 0 };
   
   useEffect(() => {
-    if (groupRef.current) groupRef.current.rotation.set(currentRot.x, currentRot.y, currentRot.z);
-  }, [currentRot]);
-  
-  useEffect(() => {
-    if (groupRef.current && joint.name === 'torso') groupRef.current.position.set(position[0], position[1], position[2]);
-  }, [position, joint.name]);
+    if (groupRef.current) {
+      groupRef.current.position.set(currentPos.x, currentPos.y, currentPos.z);
+      groupRef.current.rotation.set(currentRot.x, currentRot.y, currentRot.z);
+    }
+  }, [currentPos, currentRot]);
   
   if (!visible) return null;
   
-  // Determine transform mode: For torso, use torsoTransformMode prop; otherwise rotate
+  // Determine transform mode
   let transformMode = 'rotate';
-  if (joint.name === 'torso') {
-    transformMode = torsoTransformMode === 'translate' ? 'translate' : 'rotate';
+  if (joint.name === 'pelvis') {
+    transformMode = pelvisTransformMode === 'translate' ? 'translate' : 'rotate';
   } else {
     transformMode = 'rotate';
   }
@@ -426,13 +339,12 @@ function TransformableJoint({
     }
   };
   
-  // PREVIEW ONLY - no undo stack, no keyframe capture
   const handleTransformPreview = () => {
     if (!groupRef.current) return;
     
-    if (joint.name === 'torso' && transformMode === 'translate' && onTranslatePreview) {
+    if (joint.name === 'pelvis' && transformMode === 'translate' && onTranslatePreview) {
       const newPos = groupRef.current.position;
-      onTranslatePreview({ x: newPos.x, y: newPos.y - PROPORTIONS.hipsY, z: newPos.z });
+      onTranslatePreview({ x: newPos.x, y: newPos.y, z: newPos.z });
     } else if (onRotatePreview) {
       let newRot = groupRef.current.rotation;
       let validated = validateRotation({ x: newRot.x, y: newRot.y, z: newRot.z });
@@ -440,7 +352,6 @@ function TransformableJoint({
     }
   };
   
-  // Called when drag starts - capture BEFORE state
   const handleDragStart = () => {
     if (locked) return;
     dragStartState.current = {
@@ -449,7 +360,6 @@ function TransformableJoint({
     };
   };
   
-  // Called when drag ends - create ONE command and capture keyframe
   const handleDragEnd = () => {
     if (locked || !dragStartState.current || !groupRef.current) {
       dragStartState.current = null;
@@ -458,9 +368,9 @@ function TransformableJoint({
     
     const before = dragStartState.current;
     
-    if (joint.name === 'torso' && transformMode === 'translate' && onTranslateCommit) {
+    if (joint.name === 'pelvis' && transformMode === 'translate' && onTranslateCommit) {
       const newPos = groupRef.current.position;
-      const afterPos = { x: newPos.x, y: newPos.y - PROPORTIONS.hipsY, z: newPos.z };
+      const afterPos = { x: newPos.x, y: newPos.y, z: newPos.z };
       onTranslateCommit(before.rootPosition, afterPos);
     } else if (onRotateCommit) {
       let newRot = groupRef.current.rotation;
@@ -473,7 +383,7 @@ function TransformableJoint({
   
   return (
     <>
-      <group ref={groupRef} position={position} rotation={[currentRot.x, currentRot.y, currentRot.z]}>
+      <group ref={groupRef} position={[currentPos.x, currentPos.y, currentPos.z]} rotation={[currentRot.x, currentRot.y, currentRot.z]}>
         <mesh onClick={() => !locked && onSelect(joint.name)}>
           <sphereGeometry args={[PROPORTIONS.jointRadius * 1.2, 24, 24]} />
           <meshStandardMaterial 
@@ -508,33 +418,44 @@ function TransformableJoint({
 }
 
 // ============================================================
-// BONE PANEL (Joints list with visibility and lock toggles)
+// BONE PANEL - Recursive depth calculation
 // ============================================================
+function getDepth(jointName) {
+  let depth = 0;
+  let current = JOINTS.find(j => j.name === jointName);
+  while (current?.parent) {
+    depth++;
+    current = JOINTS.find(j => j.name === current.parent);
+  }
+  return depth;
+}
+
 function BonePanel({ selectedJoint, onSelectJoint, onToggleVisibility, onToggleLock, jointVisibility, jointLock }) {
   return (
     <div className="bg-gray-800 rounded-lg p-3">
-      <h3 className="text-sm font-semibold mb-2 flex items-center"><Bone size={14} className="mr-2" />Skeleton Joints</h3>
+      <h3 className="text-sm font-semibold mb-2 flex items-center"><Bone size={14} className="mr-2" />Skeleton Hierarchy</h3>
       <div className="space-y-1 max-h-48 overflow-y-auto">
         {JOINTS.map(joint => {
           const isVisible = jointVisibility[joint.name] !== false;
           const isLocked = jointLock[joint.name] === true;
-          const indent = joint.parent ? 20 : 0;
+          const depth = getDepth(joint.name);
+          const indent = depth * 16;
           return (
             <div 
               key={joint.name} 
               className={`flex items-center justify-between p-1 rounded cursor-pointer hover:bg-gray-700 ${selectedJoint === joint.name ? 'bg-blue-600' : ''}`} 
               onClick={() => onSelectJoint(joint.name)} 
-              style={{ marginLeft: indent }}
+              style={{ paddingLeft: 4 + indent }}
             >
               <div className="flex items-center space-x-2">
                 <div className="w-3 h-3 rounded-full" style={{ backgroundColor: joint.color }} />
                 <span className="text-xs">{joint.name}</span>
               </div>
               <div className="flex space-x-1">
-                <button onClick={(e) => { e.stopPropagation(); onToggleVisibility(joint.name); }} className="p-0.5 hover:bg-gray-600 rounded" title={isVisible ? 'Hide' : 'Show'}>
+                <button onClick={(e) => { e.stopPropagation(); onToggleVisibility(joint.name); }} className="p-0.5 hover:bg-gray-600 rounded">
                   {isVisible ? <Eye size={12} /> : <EyeOff size={12} />}
                 </button>
-                <button onClick={(e) => { e.stopPropagation(); onToggleLock(joint.name); }} className="p-0.5 hover:bg-gray-600 rounded" title={isLocked ? 'Unlock' : 'Lock'}>
+                <button onClick={(e) => { e.stopPropagation(); onToggleLock(joint.name); }} className="p-0.5 hover:bg-gray-600 rounded">
                   {isLocked ? <Lock size={12} /> : <Unlock size={12} />}
                 </button>
               </div>
@@ -547,7 +468,7 @@ function BonePanel({ selectedJoint, onSelectJoint, onToggleVisibility, onToggleL
 }
 
 // ============================================================
-// ONION SKIN (Ghost frames) - Working opacity
+// ONION SKIN (Ghost frames)
 // ============================================================
 function OnionSkin({ keyframes, currentTime, isPlaying, rootPosition, opacity = 0.3 }) {
   const [ghostFrames, setGhostFrames] = useState([]);
@@ -588,7 +509,6 @@ function OnionSkin({ keyframes, currentTime, isPlaying, rootPosition, opacity = 
 // MAIN MOTION EDITOR COMPONENT
 // ============================================================
 export function MotionEditor({ motion, onSave, onClose }) {
-  // State for UI and animation
   const [selectedJoint, setSelectedJoint] = useState(null);
   const [keyframes, setKeyframes] = useState([]);
   const [currentTime, setCurrentTime] = useState(0);
@@ -612,15 +532,15 @@ export function MotionEditor({ motion, onSave, onClose }) {
   const [strictMode, setStrictMode] = useState(false);
   const [strictViolation, setStrictViolation] = useState(null);
   const [jointRotations, setJointRotations] = useState({});
-  const [rootPosition, setRootPosition] = useState({ x: 0, y: 0, z: 0 });
+  const [rootPosition, setRootPosition] = useState({ x: 0, y: BIND_POSE_ROOT_Y, z: 0 });
   const [characterType, setCharacterType] = useState(() => {
     const saved = localStorage.getItem('preferredCharacterType');
     return saved || CHARACTER_TYPES.ADVANCED;
   });
-  // Torso transform mode: 'translate' = Move Body, 'rotate' = Bend Waist
-  const [torsoTransformMode, setTorsoTransformMode] = useState('translate');
+  const [pelvisTransformMode, setPelvisTransformMode] = useState('translate');
+  const [interpolationMode, setInterpolationMode] = useState('linear');
+  const [jumpMode, setJumpMode] = useState(false);
   
-  // Refs for animation and recording
   const animationStartTimeRef = useRef(0);
   const lastKeyframeTimeRef = useRef(0);
   const commandHistory = useRef(new CommandHistory());
@@ -637,18 +557,21 @@ export function MotionEditor({ motion, onSave, onClose }) {
       });
       setJointRotations(loadedRotations);
       if (motion.animation_data.duration) setDuration(motion.animation_data.duration);
-      // Load rootPosition if it exists
       if (motion.animation_data.rootPosition) {
         if (typeof motion.animation_data.rootPosition === 'object' && !Array.isArray(motion.animation_data.rootPosition.x)) {
           setRootPosition(motion.animation_data.rootPosition);
         } else if (motion.animation_data.rootPosition.x && motion.animation_data.rootPosition.x.length > 0) {
           setRootPosition({ 
             x: motion.animation_data.rootPosition.x[0][1], 
-            y: motion.animation_data.rootPosition.y[0][1], 
+            y: motion.animation_data.rootPosition.y[0][1] ?? BIND_POSE_ROOT_Y, 
             z: motion.animation_data.rootPosition.z[0][1] 
           });
         }
       }
+    } else {
+      // Reset to bind pose if no motion data
+      setRootPosition({ ...DEFAULT_BIND_POSE.rootPosition });
+      setJointRotations({ ...DEFAULT_BIND_POSE.rotations });
     }
     commandHistory.current.clear();
   }, [motion]);
@@ -659,22 +582,21 @@ export function MotionEditor({ motion, onSave, onClose }) {
     violationTimeoutRef.current = setTimeout(() => setStrictViolation(null), 2000);
   }, []);
   
-  // ============================================================
-  // PREVIEW FUNCTIONS (visual updates only, no undo, no keyframes)
-  // ============================================================
+  // Preview functions (visual updates only, no undo)
   const handleRotatePreview = useCallback((jointName, rotation) => {
     setJointRotations(prev => ({ ...prev, [jointName]: rotation }));
   }, []);
   
   const handleTranslatePreview = useCallback((position) => {
+    // Root Y lock unless jump mode
+    if (!jumpMode && position.y !== BIND_POSE_ROOT_Y) {
+      position = { ...position, y: BIND_POSE_ROOT_Y };
+    }
     setRootPosition(position);
-  }, []);
+  }, [jumpMode]);
   
-  // ============================================================
-  // COMMIT FUNCTIONS (create ONE undo command, capture keyframe once)
-  // ============================================================
+  // Commit functions (create undo commands)
   const handleRotateCommit = useCallback((jointName, oldRotation, newRotation) => {
-    // Only create command if there was an actual change
     if (oldRotation.x === newRotation.x && oldRotation.y === newRotation.y && oldRotation.z === newRotation.z) return;
     
     const command = new TransformCommand(
@@ -684,30 +606,32 @@ export function MotionEditor({ motion, onSave, onClose }) {
     );
     commandHistory.current.push(command);
     
-    // Auto-capture keyframe after commit
     if ((autoKeyframe || isRecording) && !isPlaying) {
       captureKeyframe();
     }
   }, [autoKeyframe, isRecording, isPlaying]);
   
   const handleTranslateCommit = useCallback((oldRootPosition, newRootPosition) => {
-    // Only create command if there was an actual change
-    if (oldRootPosition.x === newRootPosition.x && oldRootPosition.y === newRootPosition.y && oldRootPosition.z === newRootPosition.z) return;
+    // Root Y lock unless jump mode
+    let clampedPos = { ...newRootPosition };
+    if (!jumpMode) {
+      clampedPos.y = BIND_POSE_ROOT_Y;
+    }
+    
+    if (oldRootPosition.x === clampedPos.x && oldRootPosition.y === clampedPos.y && oldRootPosition.z === clampedPos.z) return;
     
     const command = new TransformCommand(
-      null, null, null, oldRootPosition, newRootPosition,
+      null, null, null, oldRootPosition, clampedPos,
       null,
       (pos) => { setRootPosition(pos); }
     );
     commandHistory.current.push(command);
     
-    // Auto-capture keyframe after commit
     if ((autoKeyframe || isRecording) && !isPlaying) {
       captureKeyframe();
     }
-  }, [autoKeyframe, isRecording, isPlaying]);
+  }, [autoKeyframe, isRecording, isPlaying, jumpMode]);
   
-  // Capture current pose as a keyframe (stores ALL joints + root position)
   const captureKeyframe = useCallback(() => {
     setKeyframes(prev => {
       const newKeyframe = { 
@@ -726,7 +650,6 @@ export function MotionEditor({ motion, onSave, onClose }) {
     });
   }, [currentTime, jointRotations, rootPosition]);
   
-  // Apply interpolated pose from keyframes at a given time
   const applyKeyframePose = useCallback((time) => {
     if (isApplyingPoseRef.current || keyframes.length === 0) return;
     isApplyingPoseRef.current = true;
@@ -743,7 +666,10 @@ export function MotionEditor({ motion, onSave, onClose }) {
       let t = 0;
       if (prevKf.time !== nextKf.time) t = (time - prevKf.time) / (nextKf.time - prevKf.time);
       
-      // Interpolate joint rotations
+      // Apply interpolation curve
+      const easeFn = INTERPOLATION_MODES[interpolationMode] || INTERPOLATION_MODES.linear;
+      const easedT = easeFn(t);
+      
       const newRotations = {};
       Object.keys(prevKf.joints || {}).forEach(jointName => {
         if (jointLock[jointName]) return;
@@ -751,22 +677,21 @@ export function MotionEditor({ motion, onSave, onClose }) {
         const nextRot = nextKf.joints[jointName];
         if (prevRot && nextRot) {
           newRotations[jointName] = {
-            x: prevRot.x + (nextRot.x - prevRot.x) * t,
-            y: prevRot.y + (nextRot.y - prevRot.y) * t,
-            z: prevRot.z + (nextRot.z - prevRot.z) * t,
+            x: prevRot.x + (nextRot.x - prevRot.x) * easedT,
+            y: prevRot.y + (nextRot.y - prevRot.y) * easedT,
+            z: prevRot.z + (nextRot.z - prevRot.z) * easedT,
           };
         } else if (prevRot) {
           newRotations[jointName] = { ...prevRot };
         }
       });
       
-      // Interpolate root position
       let newRootPosition = { ...rootPosition };
       if (prevKf.rootPosition && nextKf.rootPosition) {
         newRootPosition = {
-          x: prevKf.rootPosition.x + (nextKf.rootPosition.x - prevKf.rootPosition.x) * t,
-          y: prevKf.rootPosition.y + (nextKf.rootPosition.y - prevKf.rootPosition.y) * t,
-          z: prevKf.rootPosition.z + (nextKf.rootPosition.z - prevKf.rootPosition.z) * t,
+          x: prevKf.rootPosition.x + (nextKf.rootPosition.x - prevKf.rootPosition.x) * easedT,
+          y: prevKf.rootPosition.y + (nextKf.rootPosition.y - prevKf.rootPosition.y) * easedT,
+          z: prevKf.rootPosition.z + (nextKf.rootPosition.z - prevKf.rootPosition.z) * easedT,
         };
       } else if (prevKf.rootPosition) {
         newRootPosition = { ...prevKf.rootPosition };
@@ -774,12 +699,17 @@ export function MotionEditor({ motion, onSave, onClose }) {
         newRootPosition = { ...nextKf.rootPosition };
       }
       
+      // Root Y lock during playback unless jump mode
+      if (!jumpMode) {
+        newRootPosition.y = BIND_POSE_ROOT_Y;
+      }
+      
       setJointRotations(prev => ({ ...prev, ...newRotations }));
       setRootPosition(newRootPosition);
     } finally {
       setTimeout(() => { isApplyingPoseRef.current = false; }, 16);
     }
-  }, [keyframes, jointLock, rootPosition]);
+  }, [keyframes, jointLock, rootPosition, interpolationMode, jumpMode]);
   
   // Animation loop
   useEffect(() => {
@@ -807,12 +737,12 @@ export function MotionEditor({ motion, onSave, onClose }) {
     }
   }, [isPlaying, keyframes.length, duration, applyKeyframePose]);
   
-  // Recording: automatically capture keyframes at regular intervals
+  // Recording
   useEffect(() => {
     if (isRecording) {
       recordingIntervalRef.current = setInterval(() => {
         captureKeyframe();
-      }, 100); // 10 fps recording
+      }, 100);
       return () => {
         if (recordingIntervalRef.current) clearInterval(recordingIntervalRef.current);
       };
@@ -821,18 +751,15 @@ export function MotionEditor({ motion, onSave, onClose }) {
     }
   }, [isRecording, captureKeyframe]);
   
-  // Undo/Redo handlers
   const handleUndo = () => { commandHistory.current.undo(); };
   const handleRedo = () => { commandHistory.current.redo(); };
   
-  // Convert keyframes to animation data for saving
   const convertToAnimationData = () => {
     const data = { name: motionName, duration, loop: true, joints: {} };
     JOINTS.forEach(j => { data.joints[j.name] = { x: [], y: [], z: [] }; });
     const rootPosData = { x: [], y: [], z: [] };
     
     keyframes.forEach(kf => {
-      // Store joint rotations
       Object.entries(kf.joints).forEach(([name, rot]) => {
         if (data.joints[name]) {
           data.joints[name].x.push([kf.time, rot.x]);
@@ -840,7 +767,6 @@ export function MotionEditor({ motion, onSave, onClose }) {
           data.joints[name].z.push([kf.time, rot.z]);
         }
       });
-      // Store root position keyframes
       if (kf.rootPosition) {
         rootPosData.x.push([kf.time, kf.rootPosition.x]);
         rootPosData.y.push([kf.time, kf.rootPosition.y]);
@@ -863,20 +789,19 @@ export function MotionEditor({ motion, onSave, onClose }) {
   const deleteKeyframe = (time) => setKeyframes(keyframes.filter(kf => Math.abs(kf.time - time) >= 0.05));
   
   const resetPose = () => {
-    // Reset root position - use executeAndPush since this is a programmatic change
     const rootCommand = new TransformCommand(
-      null, null, null, rootPosition, { x: 0, y: 0, z: 0 },
+      null, null, null, rootPosition, { ...DEFAULT_BIND_POSE.rootPosition },
       null,
       (pos) => { setRootPosition(pos); }
     );
     commandHistory.current.executeAndPush(rootCommand);
     
-    // Reset all joint rotations
     Object.keys(jointRotations).forEach(jointName => {
       const oldRot = jointRotations[jointName];
-      if (oldRot && (oldRot.x !== 0 || oldRot.y !== 0 || oldRot.z !== 0)) {
+      const bindRot = DEFAULT_BIND_POSE.rotations[jointName];
+      if (oldRot && (oldRot.x !== bindRot.x || oldRot.y !== bindRot.y || oldRot.z !== bindRot.z)) {
         const rotCommand = new TransformCommand(
-          jointName, oldRot, { x: 0, y: 0, z: 0 }, null, null,
+          jointName, oldRot, { ...bindRot }, null, null,
           (name, rot) => { setJointRotations(prev => ({ ...prev, [name]: rot })); },
           null
         );
@@ -893,7 +818,6 @@ export function MotionEditor({ motion, onSave, onClose }) {
     const handleKeyDown = (e) => {
       if (e.key === 'g' && !e.ctrlKey) { e.preventDefault(); setTransformMode('translate'); }
       if (e.key === 'r' && !e.ctrlKey) { e.preventDefault(); setTransformMode('rotate'); }
-      if (e.key === 's' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); setTransformMode('scale'); }
       if (e.key === 'k' && !e.ctrlKey) { e.preventDefault(); captureKeyframe(); }
       if (e.key === ' ' && !e.ctrlKey) { e.preventDefault(); setIsPlaying(!isPlaying); }
       if (e.ctrlKey && e.key === 'z') { e.preventDefault(); handleUndo(); }
@@ -909,7 +833,7 @@ export function MotionEditor({ motion, onSave, onClose }) {
       <div className="bg-gray-800 border-b border-gray-700 px-4 py-2">
         <div className="flex justify-between items-center flex-wrap gap-2">
           <div className="flex items-center space-x-4">
-            <h2 className="text-xl font-bold">Stick Figure Animation Studio</h2>
+            <h2 className="text-xl font-bold">FK Animation Studio</h2>
             <input 
               type="text" 
               value={motionName} 
@@ -929,27 +853,16 @@ export function MotionEditor({ motion, onSave, onClose }) {
             <div className="flex bg-gray-700 rounded-lg p-1">
               <button onClick={() => setTransformMode('translate')} className={`px-2 py-1 rounded ${transformMode === 'translate' ? 'bg-blue-600' : ''}`} title="Move (G)"><Move size={14} /></button>
               <button onClick={() => setTransformMode('rotate')} className={`px-2 py-1 rounded ${transformMode === 'rotate' ? 'bg-blue-600' : ''}`} title="Rotate (R)"><RotateCw size={14} /></button>
-              <button onClick={() => setTransformMode('scale')} className={`px-2 py-1 rounded ${transformMode === 'scale' ? 'bg-blue-600' : ''}`} title="Scale (S)"><Maximize size={14} /></button>
             </div>
             
-            {/* Torso Transform Mode Toggle (appears when torso is selected) */}
-            {selectedJoint === 'torso' && (
+            {/* Pelvis Transform Mode Toggle */}
+            {selectedJoint === 'pelvis' && (
               <div className="flex bg-gray-700 rounded-lg p-1 ml-2">
-                <button
-                  onClick={() => setTorsoTransformMode('translate')}
-                  className={`px-2 py-1 rounded flex items-center space-x-1 text-xs ${torsoTransformMode === 'translate' ? 'bg-green-600' : ''}`}
-                  title="Move Body - Changes root position"
-                >
-                  <Move size={12} />
-                  <span>Move Body</span>
+                <button onClick={() => setPelvisTransformMode('translate')} className={`px-2 py-1 rounded flex items-center space-x-1 text-xs ${pelvisTransformMode === 'translate' ? 'bg-green-600' : ''}`}>
+                  <Move size={12} /><span>Move Body</span>
                 </button>
-                <button
-                  onClick={() => setTorsoTransformMode('rotate')}
-                  className={`px-2 py-1 rounded flex items-center space-x-1 text-xs ${torsoTransformMode === 'rotate' ? 'bg-blue-600' : ''}`}
-                  title="Bend Waist - Rotates torso joint"
-                >
-                  <RotateCw size={12} />
-                  <span>Bend Waist</span>
+                <button onClick={() => setPelvisTransformMode('rotate')} className={`px-2 py-1 rounded flex items-center space-x-1 text-xs ${pelvisTransformMode === 'rotate' ? 'bg-blue-600' : ''}`}>
+                  <RotateCw size={12} /><span>Rotate Pelvis</span>
                 </button>
               </div>
             )}
@@ -959,7 +872,7 @@ export function MotionEditor({ motion, onSave, onClose }) {
               <Globe size={14} /><span>{transformSpace === 'world' ? 'World' : 'Local'}</span>
             </button>
             
-            {/* Axis Locking - RESTORED all options: xy, xz, yz */}
+            {/* Axis Locking - All options restored */}
             <div className="flex bg-gray-700 rounded-lg p-1">
               {['none', 'x', 'y', 'z', 'xy', 'xz', 'yz'].map(lock => (
                 <button key={lock} onClick={() => setAxisLock(lock)} className={`px-2 py-1 rounded text-xs ${axisLock === lock ? 'bg-blue-600' : ''}`}>
@@ -993,6 +906,24 @@ export function MotionEditor({ motion, onSave, onClose }) {
               </select>
             )}
             
+            {/* Interpolation Mode */}
+            <select 
+              value={interpolationMode} 
+              onChange={(e) => setInterpolationMode(e.target.value)} 
+              className="px-2 py-1 bg-gray-700 rounded-lg text-xs"
+            >
+              <option value="linear">Linear</option>
+              <option value="easeIn">Ease In</option>
+              <option value="easeOut">Ease Out</option>
+              <option value="easeInOut">Ease In/Out</option>
+              <option value="smoothstep">Smoothstep</option>
+            </select>
+            
+            {/* JUMP MODE BUTTON - RESTORED */}
+            <button onClick={() => setJumpMode(!jumpMode)} className={`px-2 py-1 rounded-lg flex items-center space-x-1 text-xs ${jumpMode ? 'bg-orange-600' : 'bg-gray-700'}`}>
+              <Radio size={14} /><span>{jumpMode ? 'Jump' : 'Ground'}</span>
+            </button>
+            
             {/* Record Button */}
             <button onClick={() => setIsRecording(!isRecording)} className={`px-2 py-1 rounded-lg flex items-center space-x-1 text-xs ${isRecording ? 'bg-red-600 animate-pulse' : 'bg-gray-700'}`}>
               <Radio size={14} /><span>Record</span>
@@ -1003,7 +934,7 @@ export function MotionEditor({ motion, onSave, onClose }) {
               <Camera size={14} /><span>Auto Key</span>
             </button>
             
-            {/* Onion Skin (Ghost) */}
+            {/* Onion Skin */}
             <button onClick={() => setShowOnionSkin(!showOnionSkin)} className={`px-2 py-1 rounded-lg flex items-center space-x-1 text-xs ${showOnionSkin ? 'bg-purple-600' : 'bg-gray-700'}`}>
               <Sparkles size={14} /><span>Ghost</span>
             </button>
@@ -1037,17 +968,15 @@ export function MotionEditor({ motion, onSave, onClose }) {
         <div className="mt-1 text-xs text-gray-400 flex space-x-4 flex-wrap gap-2">
           <span>🎯 Keyframes: {keyframes.length}</span>
           <span>⏱️ Duration: {duration.toFixed(1)}s</span>
-          <span>🦴 Selected Joint: {selectedJoint || 'None'}</span>
-          <span>📍 Root Pos: ({rootPosition.x.toFixed(2)}, {rootPosition.y.toFixed(2)}, {rootPosition.z.toFixed(2)})</span>
+          <span>🦴 Selected: {selectedJoint || 'None'}</span>
+          <span>📍 Root: ({rootPosition.x.toFixed(2)}, {rootPosition.y.toFixed(2)})</span>
           <span>🔧 Mode: {transformMode}</span>
-          <span>🔒 Axis Lock: {axisLock.toUpperCase()}</span>
-          {selectedJoint === 'torso' && <span className="text-blue-400">🦵 Torso Mode: {torsoTransformMode === 'translate' ? 'Move Body' : 'Bend Waist'}</span>}
-          {strictMode && <span className="text-red-400">⚠️ Strict Mode ACTIVE</span>}
-          {cameraLockHorizontal && <span className="text-yellow-400">🔒 H-Locked</span>}
-          {cameraLockVertical && <span className="text-yellow-400">🔒 V-Locked</span>}
-          {autoKeyframe && <span className="text-green-400">⚡ Auto-Key ON</span>}
+          <span>🔒 Lock: {axisLock.toUpperCase()}</span>
+          <span>📐 Curve: {interpolationMode}</span>
+          {strictMode && <span className="text-red-400">⚠️ Strict Mode</span>}
+          {autoKeyframe && <span className="text-green-400">⚡ Auto-Key</span>}
           {isRecording && <span className="text-red-400 animate-pulse">🔴 RECORDING</span>}
-          {snapEnabled && <span className="text-cyan-400">📐 Snap: {Math.round(snapValue * 180 / Math.PI)}°</span>}
+          {jumpMode && <span className="text-orange-400">🚀 Jump Mode</span>}
         </div>
       </div>
       
@@ -1056,25 +985,24 @@ export function MotionEditor({ motion, onSave, onClose }) {
         {/* 3D Canvas */}
         <div className="flex-1 relative">
           <Canvas shadows>
-            <PerspectiveCamera makeDefault position={[2, 1.5, 3]} />
+            <PerspectiveCamera makeDefault position={[3, 2.5, 4]} />
             <CustomOrbitControls cameraLockHorizontal={cameraLockHorizontal} cameraLockVertical={cameraLockVertical} />
             <ambientLight intensity={0.6} />
             <directionalLight position={[5, 10, 7]} intensity={1} castShadow />
             <pointLight position={[-2, 3, 4]} intensity={0.5} />
-            <gridHelper args={[5, 20, '#3f51b5', '#1a1a2e']} position={[0, -PROPORTIONS.hipsY - 0.2, 0]} />
+            {/* Ground plane at Y=0 */}
+            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]}>
+              <planeGeometry args={[10, 10]} />
+              <meshStandardMaterial color="#1a1a2e" />
+            </mesh>
+            <gridHelper args={[10, 20, '#3f51b5', '#2a2a4e']} position={[0, 0, 0]} />
             
             {/* Main Character */}
             <CharacterPreview rotations={jointRotations} rootPosition={rootPosition} color="#ffaa44" />
             
-            {/* Ghost Frames (Onion Skin) */}
+            {/* Ghost Frames */}
             {showOnionSkin && (
-              <OnionSkin 
-                keyframes={keyframes} 
-                currentTime={currentTime} 
-                isPlaying={isPlaying} 
-                rootPosition={rootPosition} 
-                opacity={onionSkinOpacity} 
-              />
+              <OnionSkin keyframes={keyframes} currentTime={currentTime} isPlaying={isPlaying} rootPosition={rootPosition} opacity={onionSkinOpacity} />
             )}
             
             {/* Transformable Joints */}
@@ -1100,19 +1028,19 @@ export function MotionEditor({ motion, onSave, onClose }) {
                 onStrictViolation={handleStrictViolation} 
                 rootPosition={rootPosition} 
                 allRotations={jointRotations}
-                torsoTransformMode={torsoTransformMode}
+                pelvisTransformMode={pelvisTransformMode}
               />
             ))}
           </Canvas>
           
-          {/* Help Text Overlay */}
+          {/* Help Text */}
           <div className="absolute bottom-4 left-4 bg-gray-800 bg-opacity-90 rounded-lg p-2 text-xs pointer-events-none">
-            <p className="font-semibold">💡 Controls:</p>
-            <p>• Select TORSO → "Move Body" to drag position / "Bend Waist" to rotate</p>
-            <p>• Click other joints → Rotate using gizmo</p>
-            <p>• <kbd className="px-1 bg-gray-700 rounded">G</kbd> Move | <kbd className="px-1 bg-gray-700 rounded">R</kbd> Rotate | <kbd className="px-1 bg-gray-700 rounded">K</kbd> Keyframe</p>
-            <p>• <kbd className="px-1 bg-gray-700 rounded">Space</kbd> Play/Pause | <kbd className="px-1 bg-gray-700 rounded">Ctrl+Z</kbd> Undo | <kbd className="px-1 bg-gray-700 rounded">Ctrl+Y</kbd> Redo</p>
-            <p className="text-green-400 mt-1">✓ One undo entry per drag session! Root position saves with keyframes.</p>
+            <p className="font-semibold">💡 FK Animation System:</p>
+            <p>• <span className="text-orange-400">Pelvis</span> → Move Body / Rotate hips</p>
+            <p>• <span className="text-yellow-400">Waist</span> → Bend lower spine</p>
+            <p>• <span className="text-green-400">Chest</span> → Upper torso orientation</p>
+            <p>• <span className="text-blue-400">Neck</span> + <span className="text-purple-400">Head</span> → Look/nod naturally</p>
+            <p className="text-cyan-400 mt-1">✓ Jump Mode: Hold Shift to lift character off ground!</p>
           </div>
         </div>
         
@@ -1152,10 +1080,10 @@ export function MotionEditor({ motion, onSave, onClose }) {
           
           {strictMode && (
             <div className="p-2 bg-red-900/30 border border-red-700 rounded-lg">
-              <p className="text-xs text-red-300 font-semibold mb-1">⚠️ Strict Mode Limits:</p>
-              <p className="text-xs text-gray-400">• Shoulders: ±90° • Elbows: ±60°</p>
-              <p className="text-xs text-gray-400">• Hips: ±60° • Knees: ±45°</p>
-              <p className="text-xs text-gray-400">• Head: ±30°</p>
+              <p className="text-xs text-red-300 font-semibold mb-1">⚠️ Strict Limits (Local Rotations):</p>
+              <p className="text-xs text-gray-400">Waist: ±30° | Chest: ±25° | Neck: ±20°</p>
+              <p className="text-xs text-gray-400">Head: ±35° | Shoulders: ±70°</p>
+              <p className="text-xs text-gray-400">Hips: ±60° | Knees: ±45°</p>
             </div>
           )}
         </div>
